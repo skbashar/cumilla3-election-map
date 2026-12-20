@@ -1,0 +1,738 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>মুরাদনগর ও বাঙ্গরা ভোটকেন্দ্র ইঞ্জিনিয়ারিং ম্যাপ — কুমিল্লা-৩</title>
+  <meta name="theme-color" content="#059669" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="কুমিল্লা-৩ ম্যাপ" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Bengali:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html, body {
+      margin: 0; padding: 0; height: 100%; height: 100dvh; width: 100%; overflow: hidden;
+      font-family: 'Noto Sans Bengali', system-ui, -apple-system, sans-serif;
+      background: #eef2f6;
+    }
+    #map-wrap {
+      position: fixed; inset: 0; bottom: 34px;
+      transition: transform 0.45s cubic-bezier(.2,.8,.2,1);
+      transform-origin: center center;
+    }
+    #map-wrap.tilt-3d {
+      transform: perspective(1200px) rotateX(24deg) scale(1.13);
+    }
+    #map { width: 100%; height: 100%; background: #e2e8f0; }
+    .glass {
+      background: rgba(255, 255, 255, 0.94);
+      backdrop-filter: blur(14px);
+      -webkit-backdrop-filter: blur(14px);
+      border: 1px solid rgba(15, 23, 42, 0.08);
+      box-shadow: 0 6px 22px rgba(15, 23, 42, 0.10);
+    }
+    .chip-scroll::-webkit-scrollbar { display: none; }
+    .chip-scroll { -ms-overflow-style: none; scrollbar-width: none; }
+    .pin-dot {
+      display: flex; align-items: center; justify-content: center;
+      border-radius: 9999px; color: #fff; font-weight: 700;
+      font-size: 9.5px; line-height: 1;
+      border: 2px solid #fff;
+      box-shadow: 0 2px 6px rgba(15,23,42,0.32);
+      transition: transform 0.15s ease;
+    }
+    .pin-dot:hover { transform: scale(1.24); z-index: 999 !important; }
+    .pin-fixed { box-shadow: 0 0 0 3px rgba(245,158,11,0.5), 0 2px 8px rgba(15,23,42,0.35); }
+    .pin-selected { transform: scale(1.45) !important; box-shadow: 0 0 0 5px rgba(15,23,42,0.28), 0 4px 14px rgba(15,23,42,0.45); }
+    .leaflet-control-attribution { display: none !important; }
+    .leaflet-tooltip {
+      font-family: 'Noto Sans Bengali', system-ui, sans-serif !important;
+      border-radius: 10px !important;
+      border: 1px solid rgba(15,23,42,0.08) !important;
+      box-shadow: 0 4px 14px rgba(15,23,42,0.12) !important;
+      padding: 4px 8px !important;
+    }
+    .bottom-sheet {
+      transition: transform 0.28s cubic-bezier(.22,1,.36,1), opacity 0.22s ease;
+    }
+    .bottom-sheet.hidden-sheet {
+      transform: translateY(112%); opacity: 0; pointer-events: none;
+    }
+    @media (min-width: 768px) {
+      .bottom-sheet {
+        left: 16px; right: auto; bottom: 46px; width: 382px; border-radius: 20px;
+      }
+    }
+    /* Engineering Map Print / PDF Layout (100% Bengali) */
+    #print-sheet { display: none; }
+    @media print {
+      html, body {
+        height: auto !important; overflow: visible !important; background: #fff !important;
+        -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
+      }
+      #ui-chrome, #detail-sheet, #csv-modal, #toast, #legend-pill, footer { display: none !important; }
+      #map-wrap {
+        position: relative !important; inset: auto !important;
+        width: 100% !important; height: 420px !important;
+        transform: none !important;
+        border: 2px solid #0f172a !important;
+        margin: 8px 0 12px 0 !important;
+        page-break-inside: avoid;
+      }
+      #print-sheet { display: block !important; width: 100%; }
+      table.eng-table { width: 100%; border-collapse: collapse; font-size: 9.5px; }
+      table.eng-table th, table.eng-table td {
+        border: 1px solid #334155; padding: 3px 5px; text-align: left;
+      }
+      table.eng-table th { background: #e2e8f0; font-weight: 700; }
+    }
+  </style>
+</head>
+<body class="text-slate-800">
+  <!-- Print Header (visible only when exporting PDF) -->
+  <div id="print-sheet">
+    <div class="flex items-center justify-between border-b-2 border-slate-900 pb-2 mb-2">
+      <div>
+        <div class="text-[11px] font-semibold text-emerald-800">স্থানীয় সরকার প্রকৌশল বিভাগ (এলজিইডি) — মুরাদনগর, কুমিল্লা</div>
+        <h1 class="text-[18px] font-bold text-slate-900">নির্বাচনী এলাকা ২৫১ (কুমিল্লা-৩): ভোটকেন্দ্র ইঞ্জিনিয়ারিং ম্যাপ ও ভোটার তালিকা</h1>
+        <div class="text-[10px] text-slate-600">তথ্যসূত্র: বাংলাদেশ গেজেট (১৫ জানুয়ারি ২০২৬, পৃষ্ঠা ৯৬৬৯–৯৭০৭) ও যাচাইকৃত গুগল ম্যাপস অবস্থান</div>
+      </div>
+      <div class="text-center border border-slate-800 rounded-lg px-2.5 py-1">
+        <div class="text-[16px] leading-none font-bold">↑</div>
+        <div class="text-[9.5px] font-bold">উত্তর</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Full-screen Map -->
+  <div id="map-wrap">
+    <div id="map"></div>
+  </div>
+
+  <!-- Interactive UI Chrome (hidden during print) -->
+  <div id="ui-chrome">
+    <!-- Minimal Responsive Top Bar -->
+    <header class="fixed top-2.5 left-2.5 right-2.5 z-[1000] max-w-3xl md:mx-auto flex flex-col gap-1.5 pointer-events-none">
+      <div class="glass rounded-2xl px-2.5 sm:px-3 py-2 flex items-center gap-2 pointer-events-auto">
+        <div class="flex items-center gap-1.5 shrink-0">
+          <span class="w-2.5 h-2.5 rounded-full bg-emerald-600"></span>
+          <div class="leading-tight">
+            <div class="text-[13px] sm:text-[14px] font-bold text-slate-900 whitespace-nowrap">কুমিল্লা-৩ ভোটকেন্দ্র</div>
+            <div id="header-sub" class="text-[9.5px] sm:text-[10.5px] text-slate-500 whitespace-nowrap">মোট ভোটার ৫,০০,৭২৬ • ১৫৯ কেন্দ্র</div>
+          </div>
+        </div>
+        <div class="relative flex-1 min-w-0">
+          <input id="search-input" type="text" placeholder="কেন্দ্র, নম্বর বা ইউনিয়ন খুঁজুন..."
+            class="w-full h-8 pl-3 pr-7 rounded-xl bg-slate-100/90 text-[12px] text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-emerald-500/40" />
+          <button id="clear-search" class="hidden absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 text-xs font-bold">✕</button>
+        </div>
+        <div class="shrink-0 flex bg-slate-100 rounded-xl p-0.5 text-[10.5px] font-semibold">
+          <button id="mode-gazette" class="px-2 sm:px-2.5 py-1 rounded-lg bg-slate-900 text-white transition">গেজেট</button>
+          <button id="mode-draft" class="px-2 sm:px-2.5 py-1 rounded-lg text-slate-600 transition">খসড়া</button>
+        </div>
+      </div>
+
+      <!-- Slim Scrollable Filter Chips (100% Bengali) -->
+      <div class="chip-scroll flex items-center gap-1.5 overflow-x-auto px-0.5 pointer-events-auto">
+        <button data-filter="all" class="filter-chip shrink-0 glass px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-900 text-white border-slate-900">সব (১৫৯)</button>
+        <button data-filter="মুরাদনগর" class="filter-chip shrink-0 glass px-2.5 py-1 rounded-full text-[11px] font-semibold text-emerald-800">মুরাদনগর <span id="cnt-murad">(৮৯ • ২,৭৮,৬৭৯)</span></button>
+        <button data-filter="বাঙ্গরা" class="filter-chip shrink-0 glass px-2.5 py-1 rounded-full text-[11px] font-semibold text-indigo-800">বাঙ্গরা <span id="cnt-bang">(৭০ • ২,১২,৫৪৯)</span></button>
+        <button data-filter="fixed" class="filter-chip shrink-0 glass px-2.5 py-1 rounded-full text-[11px] font-semibold text-amber-800">সংশোধিত (১৩)</button>
+        <select id="union-select" class="shrink-0 glass h-[26px] pl-2.5 pr-5 rounded-full text-[11px] font-medium text-slate-700 focus:outline-none max-w-[215px]">
+          <option value="">সব ইউনিয়ন (২২)</option>
+        </select>
+      </div>
+    </header>
+
+    <!-- Search Suggestions Dropdown -->
+    <div id="search-results" class="hidden fixed top-[100px] left-2.5 right-2.5 md:mx-auto max-w-3xl z-[1050] glass rounded-2xl max-h-64 overflow-y-auto divide-y divide-slate-100"></div>
+
+    <!-- Compact Floating Right Controls (100% Bengali, No Street View) -->
+    <div class="fixed right-2.5 sm:right-4 bottom-12 z-[950] flex flex-col gap-2">
+      <button id="btn-gps" title="আমার অবস্থান" class="glass w-10 h-10 rounded-full flex items-center justify-center text-slate-700 hover:bg-white active:scale-95 transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 2v3m0 14v3M2 12h3m14 0h3"/><circle cx="12" cy="12" r="7" stroke-opacity=".35"/></svg>
+      </button>
+      <button id="btn-layer" title="ম্যাপের ধরন" class="glass px-2 h-10 min-w-[40px] rounded-full flex items-center justify-center text-[10px] font-bold text-slate-700 hover:bg-white active:scale-95 transition">
+        স্যাট
+      </button>
+      <button id="btn-3d" title="থ্রিডি রোড ম্যাপ" class="glass w-10 h-10 rounded-full flex items-center justify-center text-[10px] font-bold text-slate-700 hover:bg-white active:scale-95 transition">
+        থ্রিডি
+      </button>
+      <button id="btn-pdf" title="পিডিএফ রিপোর্ট ও লিজেন্ড" class="glass w-10 h-10 rounded-full flex items-center justify-center text-[9.5px] font-bold text-rose-700 hover:bg-white active:scale-95 transition">
+        পিডিএফ
+      </button>
+      <button id="btn-fit" title="পুরো উপজেলা" class="glass w-10 h-10 rounded-full flex items-center justify-center text-slate-700 hover:bg-white active:scale-95 transition">
+        <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+      </button>
+      <button id="btn-csv" title="সিএসভি ডাউনলোড ও আপডেট" class="glass w-10 h-10 rounded-full flex items-center justify-center text-[9px] font-bold text-emerald-700 hover:bg-white active:scale-95 transition">
+        সিএসভি
+      </button>
+    </div>
+  </div>
+
+  <!-- Minimal Bengali Legend Pill (bottom-left above footer) -->
+  <div id="legend-pill" class="fixed left-2.5 sm:left-4 bottom-12 z-[900] glass rounded-full px-3 py-1.5 flex items-center gap-2.5 text-[10.5px] text-slate-700">
+    <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-emerald-600 inline-block"></i>মুরাদনগর</span>
+    <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-indigo-600 inline-block"></i>বাঙ্গরা</span>
+    <span class="flex items-center gap-1"><i class="w-2.5 h-2.5 rounded-full bg-amber-500 inline-block"></i>সংশোধিত</span>
+    <span class="hidden sm:inline text-slate-400 border-l border-slate-200 pl-2">রোড ম্যাপ • গেজেট ২০২৬</span>
+  </div>
+
+  <!-- Mobile Bottom Sheet / Desktop Floating Center Detail Card (100% Bengali) -->
+  <section id="detail-sheet" class="bottom-sheet hidden-sheet fixed left-0 right-0 bottom-[34px] z-[1100] glass rounded-t-3xl md:rounded-2xl p-4 pb-5">
+    <div class="w-10 h-1 rounded-full bg-slate-300 mx-auto mb-2.5 md:hidden"></div>
+    <div class="flex items-start justify-between gap-2">
+      <div class="min-w-0 flex-1">
+        <div class="flex flex-wrap items-center gap-1.5 mb-1">
+          <span id="d-id" class="px-2 py-0.5 rounded-md bg-slate-900 text-white text-[11px] font-bold">#—</span>
+          <span id="d-upazila" class="px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10.5px] font-semibold">—</span>
+          <span id="d-status" class="px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10.5px] font-semibold">—</span>
+          <span id="d-gpage" class="px-1.5 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px]">গেজেট পৃ. —</span>
+        </div>
+        <h2 id="d-name" class="text-[15px] font-bold text-slate-900 leading-snug">—</h2>
+      </div>
+      <button id="d-close" class="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 flex items-center justify-center shrink-0 text-sm">✕</button>
+    </div>
+
+    <!-- Combined Administrative Info Row (Upazila • Union • Ward) -->
+    <div class="grid grid-cols-3 gap-1.5 mt-2.5 text-[11px]">
+      <div class="bg-slate-50 rounded-xl px-2 py-1.5 border border-slate-100 text-center">
+        <div class="text-[9.5px] text-slate-500">উপজেলা</div>
+        <div id="d-upazila-box" class="font-bold text-slate-900 truncate">—</div>
+      </div>
+      <div class="bg-slate-50 rounded-xl px-2 py-1.5 border border-slate-100 text-center">
+        <div class="text-[9.5px] text-slate-500">ইউনিয়ন</div>
+        <div id="d-union-box" class="font-bold text-slate-900 truncate">—</div>
+      </div>
+      <div class="bg-slate-50 rounded-xl px-2 py-1.5 border border-slate-100 text-center">
+        <div class="text-[9.5px] text-slate-500">ওয়ার্ড</div>
+        <div id="d-ward-box" class="font-bold text-slate-700 truncate">যোগ করুন</div>
+      </div>
+    </div>
+
+    <!-- Voter Breakdown Row (Official 2026 Gazette) -->
+    <div class="grid grid-cols-3 gap-2 mt-2">
+      <div class="bg-emerald-50/75 rounded-xl p-2 text-center border border-emerald-100">
+        <div class="text-[9.5px] text-emerald-800/80 font-medium">মোট ভোটার</div>
+        <div id="d-total" class="text-[14px] font-bold text-emerald-950 mt-0.5">—</div>
+      </div>
+      <div class="bg-slate-50 rounded-xl p-2 text-center border border-slate-100">
+        <div class="text-[9.5px] text-slate-500">পুরুষ ভোটার</div>
+        <div id="d-male" class="text-[13.5px] font-bold text-slate-900 mt-0.5">—</div>
+      </div>
+      <div class="bg-slate-50 rounded-xl p-2 text-center border border-slate-100">
+        <div class="text-[9.5px] text-slate-500">মহিলা ভোটার</div>
+        <div id="d-female" class="text-[13.5px] font-bold text-slate-900 mt-0.5">—</div>
+      </div>
+    </div>
+
+    <!-- Distance Compact Strip -->
+    <div class="grid grid-cols-2 gap-2 mt-2">
+      <div class="bg-slate-50 rounded-xl px-2.5 py-1.5 flex items-center justify-between border border-slate-100 text-[11px]">
+        <span class="text-slate-500">সদর থেকে</span>
+        <span id="d-hq" class="font-bold text-slate-800">—</span>
+      </div>
+      <div class="bg-sky-50/70 rounded-xl px-2.5 py-1.5 flex items-center justify-between border border-sky-100 text-[11px]">
+        <span class="text-sky-800/80">আমার থেকে</span>
+        <span id="d-live" class="font-bold text-sky-900">অবস্থান দিন</span>
+      </div>
+    </div>
+
+    <!-- Coordinates & Correction Note -->
+    <div class="mt-2 bg-slate-50 rounded-xl px-3 py-2 border border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+      <div class="min-w-0">
+        <div class="text-[11px] font-semibold text-slate-800" id="d-coords">—</div>
+        <div id="d-corr" class="text-[10px] text-amber-700 mt-0.5 truncate">—</div>
+      </div>
+      <button id="d-copy" class="shrink-0 px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[10.5px] font-semibold text-slate-700 active:scale-95">কপি</button>
+    </div>
+
+    <!-- Pure Bengali Action Buttons -->
+    <div class="grid grid-cols-2 gap-2 mt-2.5">
+      <a id="d-gmap" href="#" target="_blank" rel="noopener"
+        class="h-9 rounded-xl bg-slate-900 text-white text-[12px] font-semibold flex items-center justify-center hover:bg-slate-800 active:scale-[.98] transition">
+        গুগল ম্যাপস
+      </a>
+      <a id="d-gearth" href="#" target="_blank" rel="noopener"
+        class="h-9 rounded-xl bg-emerald-600 text-white text-[12px] font-semibold flex items-center justify-center hover:bg-emerald-700 active:scale-[.98] transition">
+        গুগল আর্থ
+      </a>
+    </div>
+  </section>
+
+  <!-- Minimal CSV Import/Export Modal (100% Bengali) -->
+  <div id="csv-modal" class="hidden fixed inset-0 z-[1300] bg-slate-900/40 backdrop-blur-[2px] flex items-end md:items-center justify-center p-0 md:p-4">
+    <div class="bg-white w-full md:max-w-sm rounded-t-3xl md:rounded-2xl p-4 shadow-2xl">
+      <div class="flex items-center justify-between mb-2">
+        <h3 class="text-[14px] font-bold text-slate-900">ডেটা নামানো ও ওয়ার্ড আপডেট</h3>
+        <button id="csv-close" class="w-7 h-7 rounded-full bg-slate-100 text-slate-600 text-xs">✕</button>
+      </div>
+      <p class="text-[11.5px] text-slate-600 leading-relaxed mb-3">
+        বাংলাদেশ গেজেট (১৫ জানুয়ারি ২০২৬) থেকে সব ১৫৯টি কেন্দ্রের মোট, পুরুষ ও মহিলা ভোটার সংখ্যা যুক্ত আছে। চাইলে পুরো তালিকা সিএসভি আকারে নামান অথবা ওয়ার্ড নম্বরসহ ফাইল আপলোড করুন।
+      </p>
+      <div class="flex gap-2">
+        <button id="csv-export" class="flex-1 h-9 rounded-xl bg-slate-900 text-white text-[12px] font-semibold hover:bg-slate-800">তালিকা নামান</button>
+        <label class="flex-1 h-9 rounded-xl bg-emerald-600 text-white text-[12px] font-semibold flex items-center justify-center cursor-pointer hover:bg-emerald-700">
+          ওয়ার্ড/তথ্য যোগ
+          <input id="csv-file" type="file" accept=".csv,text/csv" class="hidden" />
+        </label>
+      </div>
+      <div id="csv-status" class="text-[11px] text-emerald-700 mt-2 hidden"></div>
+    </div>
+  </div>
+
+  <!-- Tiny Toast -->
+  <div id="toast" class="hidden fixed top-[104px] left-1/2 -translate-x-1/2 z-[1400] bg-slate-900/90 text-white text-[11px] px-3 py-1.5 rounded-full shadow-lg"></div>
+
+  <!-- Official Minimal Bengali Footer with Gmail Query Icon -->
+  <footer class="fixed bottom-0 left-0 right-0 h-[34px] z-[1000] bg-slate-900 text-slate-100 px-3 flex items-center justify-between gap-2 text-[9.5px] sm:text-[10.5px]">
+    <div class="truncate">
+      <strong class="font-bold text-emerald-300">এলজিইডি মুরাদনগর</strong>
+      <span class="mx-1 text-slate-500">•</span>
+      <span>ডেভেলপড বাই: সার্ভেয়ার</span>
+      <span class="hidden sm:inline mx-1 text-slate-500">•</span>
+      <span class="hidden sm:inline">ডিরেক্টেড বাই: উপজেলা প্রকৌশলী</span>
+      <span class="hidden md:inline mx-1 text-slate-500">•</span>
+      <span class="hidden md:inline text-slate-300">সর্বস্বত্ব সংরক্ষিত © ২০২৬</span>
+    </div>
+    <a href="mailto:skbashar111@gmail.com?subject=%E0%A6%95%E0%A7%81%E0%A6%AE%E0%A6%BF%E0%A6%B2%E0%A7%8D%E0%A6%B2%E0%A6%BE-%E0%A7%A9%20%E0%A6%AD%E0%A7%8B%E0%A6%9F%E0%A6%95%E0%A7%87%E0%A6%A8%E0%A7%8D%E0%A6%A6%E0%A7%8D%E0%A6%B0%20%E0%A6%AE%E0%A7%8D%E0%A6%AF%E0%A6%BE%E0%A6%AA%20%E0%A6%B8%E0%A6%82%E0%A6%95%E0%A7%8D%E0%A6%B0%E0%A6%BE%E0%A6%A8%E0%A7%8D%E0%A6%A4%20%E0%A6%95%E0%A7%8B%E0%A6%AF%E0%A6%BC%E0%A6%BE%E0%A6%B0%E0%A6%BF&body=%E0%A6%86%E0%A6%B8%E0%A6%B8%E0%A6%BE%E0%A6%B2%E0%A6%BE%E0%A6%AE%E0%A7%81%20%E0%A6%86%E0%A6%B2%E0%A6%BE%E0%A6%87%E0%A6%95%E0%A7%81%E0%A6%AE%2C%0A%0A%E0%A6%AE%E0%A7%81%E0%A6%B0%E0%A6%BE%E0%A6%A6%E0%A6%A8%E0%A6%97%E0%A6%B0%20%E0%A6%93%20%E0%A6%AC%E0%A6%BE%E0%A6%99%E0%A7%8D%E0%A6%97%E0%A6%B0%E0%A6%BE%20%E0%A6%AD%E0%A7%8B%E0%A6%9F%E0%A6%95%E0%A7%87%E0%A6%A8%E0%A7%8D%E0%A6%A6%E0%A7%8D%E0%A6%B0%20%E0%A6%AE%E0%A7%8D%E0%A6%AF%E0%A6%BE%E0%A6%AA%20%E0%A6%B8%E0%A6%82%E0%A6%95%E0%A7%8D%E0%A6%B0%E0%A6%BE%E0%A6%A8%E0%A7%8D%E0%A6%A4%20%E0%A6%86%E0%A6%AE%E0%A6%BE%E0%A6%B0%20%E0%A6%A4%E0%A6%A5%E0%A7%8D%E0%A6%AF%2F%E0%A6%AE%E0%A6%A4%E0%A6%BE%E0%A6%AE%E0%A6%A4%3A%20"
+       title="জিমেইলে যোগাযোগ করুন"
+       class="shrink-0 flex items-center gap-1.5 bg-white text-slate-900 px-2 py-0.5 rounded-full font-semibold hover:bg-emerald-100 transition">
+      <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" aria-hidden="true">
+        <path fill="#EA4335" d="M20 4H4c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V6c0-1.1-.9-2-2-2z"/>
+        <path fill="#fff" d="M20 6l-8 5-8-5v2l8 5 8-5V6z"/>
+      </svg>
+      <span>যোগাযোগ</span>
+    </a>
+  </footer>
+
+  <!-- Print-only Engineering Legend & Tables Container (populated dynamically before print) -->
+  <div id="print-body-mount" class="hidden print:block"></div>
+
+  <script>
+    const CENTERS = [{"id":1,"name":"পিপড়িয়াকানদা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পিপড়িয়া কান্দা সরকারি প্রাথমিক বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.75061,"lon":90.88747,"distHQ":15.0,"distBoundary":181,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ১৮১ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী বাঙ্গরা ধরা হয়েছে","plusCode":"QV2Q+62G","correctionM":0,"coordStatus":"যাচাইকৃত","votersMale":1781,"votersFemale":1597,"votersThird":0,"votersTotal":3378,"gazettePage":2},{"id":2,"name":"পিপড়িয়া সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পিপড়িয়া সরকারি প্রাথমিক বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.74843,"lon":90.89976,"distHQ":15.2,"distBoundary":-988,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1887,"votersFemale":1798,"votersThird":0,"votersTotal":3685,"gazettePage":2},{"id":3,"name":"চন্দনাইল মাধ্যমিক বিদ্যায়ল","gmapName":"চন্দনাইল মাধ্যমিক বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.75637,"lon":90.90432,"distHQ":16.0,"distBoundary":-388,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2094,"votersFemale":2030,"votersThird":0,"votersTotal":4124,"gazettePage":3},{"id":4,"name":"শাহগদাসরকারি প্রাথমিক বিদ্যালয়","gmapName":"শাহগদা সরকারি প্রাথমিক বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.768662,"lon":90.929703,"distHQ":19.0,"distBoundary":-61,"confidence":"মধ্যম","note":"উপজেলা সীমানা থেকে মাত্র ৬১ মি. ভেতরে","oldLat":23.76836,"oldLon":90.93008,"plusCode":"QW9H+FV8","correctionM":51,"coordStatus":"সংশোধিত","votersMale":1125,"votersFemale":1103,"votersThird":0,"votersTotal":2228,"gazettePage":3},{"id":5,"name":"বাড়িয়াচারা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"বাড়িয়াচর সরকারি প্রাথমিক বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.749444,"lon":90.922192,"distHQ":18.0,"distBoundary":-1765,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":867,"votersFemale":793,"votersThird":0,"votersTotal":1660,"gazettePage":3},{"id":6,"name":"ভুতাইল সরকারি প্রাথমিক বিদ্যালয়","gmapName":"ভূতাইল সরকারি প্রাথমিক বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.77041,"lon":90.94583,"distHQ":21.0,"distBoundary":-429,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1314,"votersFemale":1267,"votersThird":0,"votersTotal":2581,"gazettePage":3},{"id":7,"name":"রোয়াচালা মোহাম্মদিয়া (সা:) হাফিজিয়া মাদ্রাসা এতিমখানা","gmapName":"রোয়াচালা মোহাম্মাদিয়া (সাঃ) হাফিজিয়া মাদ্রাসা","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.74247,"lon":90.94225,"distHQ":18.0,"distBoundary":-3182,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2883,"votersFemale":0,"votersThird":0,"votersTotal":2883,"gazettePage":3},{"id":8,"name":"রোয়াচালা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"রোয়াচালা সরকারি প্রাথমিক বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.7465,"lon":90.93833,"distHQ":19.0,"distBoundary":-2614,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2710,"votersThird":0,"votersTotal":2710,"gazettePage":3},{"id":9,"name":"শ্রীকাইল কৃষ্ণ কুমার বহুমুখী উচ্চ বিদ্যালয়","gmapName":"শ্রীকাইল কে কে বহুমুখী উচ্চ বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.76539,"lon":90.95117,"distHQ":22.0,"distBoundary":-828,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1456,"votersFemale":1451,"votersThird":0,"votersTotal":2907,"gazettePage":4},{"id":10,"name":"সাহেদাগোপ সরকারি প্রাথমিক বিদ্যালয়","gmapName":"সাহেদাগোপ সরকারি প্রাথমিক বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.77379,"lon":90.96771,"distHQ":22.5,"distBoundary":-481,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1093,"votersFemale":1059,"votersThird":0,"votersTotal":2152,"gazettePage":4},{"id":11,"name":"সোনাকান্দার দারুল হুদা (মাষ্টার্স) মাদ্রাসা","gmapName":"সোনাকান্দা দারুল হুদা মহুমুখী কামিল মাদ্রাসা","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.75429,"lon":90.95788,"distHQ":21.0,"distBoundary":-2014,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1328,"votersFemale":1304,"votersThird":0,"votersTotal":2632,"gazettePage":4},{"id":12,"name":"মোহাম্মদপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"মোহাম্মদপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":1,"union":"শ্রীকাইল","upazila":"বাঙ্গরা","lat":23.74811,"lon":90.96421,"distHQ":20.0,"distBoundary":-2747,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1494,"votersFemale":1441,"votersThird":0,"votersTotal":2935,"gazettePage":4},{"id":13,"name":"মেটাংঘর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"মেটংঘর সরকারি প্রাথমিক বিদ্যালয়","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.74751,"lon":90.99862,"distHQ":18.0,"distBoundary":-4210,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2096,"votersFemale":2066,"votersThird":0,"votersTotal":4162,"gazettePage":4},{"id":14,"name":"কড়ইবাড়ি সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কড়ইবাড়ি সরকারি প্রাথমিক বিদ্যালয়","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.75366,"lon":90.99549,"distHQ":17.0,"distBoundary":-3520,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1293,"votersFemale":1345,"votersThird":1,"votersTotal":2639,"gazettePage":5},{"id":15,"name":"পাণ্ডুঘর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পান্ডুঘর সরকারি প্রাথমিক বিদ্যালয়","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.74602,"lon":91.01662,"distHQ":19.0,"distBoundary":-3341,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1211,"votersFemale":1190,"votersThird":0,"votersTotal":2401,"gazettePage":5},{"id":16,"name":"কোড়োরপাড় প্রাথমিক বিদ্যালয়","gmapName":"কোড়েরপার সরকারি প্রাথমিক বিদ্যালয়","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.74104,"lon":90.9977,"distHQ":16.0,"distBoundary":-4923,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":936,"votersFemale":899,"votersThird":0,"votersTotal":1835,"gazettePage":5},{"id":17,"name":"পীরকাশেমপুর আর এন উচ্চ বিদ্যালয়","gmapName":"পীরকাশিমপুর আর এন উচ্চ বিদ্যালয়","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.77086,"lon":90.99364,"distHQ":119.2,"distBoundary":-1612,"confidence":"উচ্চ","note":"নির্বাচনী ম্যাপে দূরত্ব \"১১৯.২ কিমি\" লেখা — সম্ভবত ১৯.২ কিমি (টাইপো)","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1712,"votersFemale":1699,"votersThird":0,"votersTotal":3411,"gazettePage":5},{"id":18,"name":"কাশিমপুর (দ:) সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কাশিমপুর (দঃ) সরকারি প্রাথমিক বিদ্যালয়","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.76809,"lon":90.98974,"distHQ":19.5,"distBoundary":-1876,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1823,"votersFemale":1865,"votersThird":0,"votersTotal":3688,"gazettePage":5},{"id":19,"name":"বলীঘর হুজুরী শাহ উচ্চ বিদ্যালয়","gmapName":"বলীঘর হুজুরী শাহ উচ্চ বিদ্যালয়","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.781413,"lon":90.965859,"distHQ":23.0,"distBoundary":79,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ৭৯ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী বাঙ্গরা ধরা হয়েছে","oldLat":23.78418,"oldLon":90.97664,"plusCode":"QXJ8+H89","correctionM":1139,"coordStatus":"সংশোধিত","votersMale":2118,"votersFemale":2048,"votersThird":0,"votersTotal":4166,"gazettePage":5},{"id":20,"name":"আকুবপুর ইয়াকুব আলী ভূইয়া পাবলিক উচ্চ বিদ্যালয়","gmapName":"আকুবপুর ইয়াকুব আলী ভূইয়া পাবলিক উচ্চ বিদ্যালয় দক্ষিণ পাশের ভবন","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.76811,"lon":91.01041,"distHQ":20.0,"distBoundary":-2089,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2611,"votersFemale":0,"votersThird":0,"votersTotal":2611,"gazettePage":6},{"id":21,"name":"আকুবপুর ইয়াকুব আলী ভূইয়া পাবলিক উচ্চ বিদ্যালয়","gmapName":"আকুবপুর ইয়াকুব আলী ভূইয়া পাবলিক উচ্চ বিদ্যালয় উত্তর পাশের ভবন","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.76814,"lon":91.01019,"distHQ":20.0,"distBoundary":-2084,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2444,"votersThird":0,"votersTotal":2444,"gazettePage":6},{"id":22,"name":"গাজীপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"গাজীপুর উত্তর সরকারি প্রাথমিক বিদ্যালয়","unionNo":2,"union":"আকুবপুর","upazila":"বাঙ্গরা","lat":23.78367,"lon":91.00049,"distHQ":21.0,"distBoundary":-213,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1947,"votersFemale":2050,"votersThird":0,"votersTotal":3997,"gazettePage":6},{"id":23,"name":"গােংগেরকুট উচ্চ বিদ্যালয়","gmapName":"গাংগেরকুট উচ্চ বিদ্যালয়","unionNo":3,"union":"আন্দিকোট","upazila":"বাঙ্গরা","lat":23.79136,"lon":91.03268,"distHQ":25.0,"distBoundary":-318,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1734,"votersFemale":1763,"votersThird":0,"votersTotal":3497,"gazettePage":6},{"id":24,"name":"আন্দিকোট সৈয়দ গোলাম জিলানী উচ্চ বিদ্যালয়","gmapName":"আন্দিকুট সৈয়দ জিলানী উচ্চ বিদ্যালয়","unionNo":3,"union":"আন্দিকোট","upazila":"বাঙ্গরা","lat":23.77271,"lon":91.03024,"distHQ":23.0,"distBoundary":-1068,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2284,"votersFemale":2100,"votersThird":0,"votersTotal":4384,"gazettePage":7},{"id":25,"name":"সোনারামপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"সোনারামপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":3,"union":"আন্দিকোট","upazila":"বাঙ্গরা","lat":23.76645,"lon":91.03875,"distHQ":23.5,"distBoundary":-450,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1194,"votersFemale":1133,"votersThird":0,"votersTotal":2327,"gazettePage":7},{"id":26,"name":"হায়দারাবাদ হাজী ইয়াকুব আলী ভূইয়া উচ্চ বিদ্যালয়","gmapName":"হায়দারাবাদ হাজী ইয়াকুব আলী ভূইয়া উচ্চ বিদ্যালয়","unionNo":3,"union":"আন্দিকোট","upazila":"বাঙ্গরা","lat":23.76112,"lon":91.02311,"distHQ":21.0,"distBoundary":-2061,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1653,"votersFemale":1647,"votersThird":0,"votersTotal":3300,"gazettePage":7},{"id":27,"name":"হায়দারাবাদ পশ্চিম সরকারি প্রাথমিক বিদ্যালয়","gmapName":"হায়দারাবাদ পশ্চিম সরকারি প্রাথমিক বিদ্যালয়","unionNo":3,"union":"আন্দিকোট","upazila":"বাঙ্গরা","lat":23.76151,"lon":91.02399,"distHQ":21.0,"distBoundary":-1966,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1116,"votersFemale":1120,"votersThird":0,"votersTotal":2236,"gazettePage":7},{"id":28,"name":"দেওড়ার দক্ষিক সরকারি প্রাথমিক বিদ্যালয়","gmapName":"দেওড়া দক্ষিণ সরকারি প্রাথমিক বিদ্যালয়","unionNo":3,"union":"আন্দিকোট","upazila":"বাঙ্গরা","lat":23.74567,"lon":91.03998,"distHQ":23.0,"distBoundary":-1479,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2222,"votersFemale":2059,"votersThird":0,"votersTotal":4281,"gazettePage":7},{"id":29,"name":"ফুলঘর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"ফুলঘর সরকারি প্রাথমিক বিদ্যালয়","unionNo":3,"union":"আন্দিকোট","upazila":"বাঙ্গরা","lat":23.74743,"lon":91.02942,"distHQ":24.0,"distBoundary":-2266,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1409,"votersFemale":1362,"votersThird":0,"votersTotal":2771,"gazettePage":7},{"id":30,"name":"ডালপা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"ডালপা সরকারি প্রাথমিক বিদ্যালয়","unionNo":3,"union":"আন্দিকোট","upazila":"বাঙ্গরা","lat":23.73056,"lon":91.04739,"distHQ":20.0,"distBoundary":-1252,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2106,"votersFemale":1976,"votersThird":0,"votersTotal":4082,"gazettePage":8},{"id":31,"name":"জাড্ডা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"জাড্ডা সরকারি প্রাথমিক বিদ্যালয়","unionNo":3,"union":"আন্দিকোট","upazila":"বাঙ্গরা","lat":23.78471,"lon":91.013,"distHQ":23.0,"distBoundary":-427,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1163,"votersFemale":1137,"votersThird":0,"votersTotal":2300,"gazettePage":8},{"id":32,"name":"কোরবানপুর গোলাম মোস্তফা উচ্চ বিদ্যালয় ৩য় তলা","gmapName":"কোরবানপুর গোলাম মোস্তফা উচ্চ বিদ্যালয় (তিন তলা ভবন)","unionNo":4,"union":"পূর্বধইর (পূর্ব)","upazila":"বাঙ্গরা","lat":23.72652,"lon":91.02735,"distHQ":19.0,"distBoundary":-3095,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2571,"votersFemale":0,"votersThird":0,"votersTotal":2571,"gazettePage":8},{"id":33,"name":"কোরবানপুর গোলাম মোস্তফা উচ্চ বিদ্যালয় ২য়তলা","gmapName":"কোরবানপুর গোলাম মোস্তফা উচ্চ বিদ্যালয় (দোতলা ভবন)","unionNo":4,"union":"পূর্বধইর (পূর্ব)","upazila":"বাঙ্গরা","lat":23.72651,"lon":91.02734,"distHQ":19.0,"distBoundary":-3095,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2587,"votersThird":0,"votersTotal":2587,"gazettePage":8},{"id":34,"name":"খোষঘর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"খোষঘর সরকারি প্রাথমিক বিদ্যালয়","unionNo":4,"union":"পূর্বধইর (পূর্ব)","upazila":"বাঙ্গরা","lat":23.71736,"lon":91.03235,"distHQ":18.0,"distBoundary":-2128,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2196,"votersFemale":2168,"votersThird":0,"votersTotal":4364,"gazettePage":8},{"id":35,"name":"জানঘর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"জানঘর সরকারি প্রাথমিক বিদ্যালয়","unionNo":4,"union":"পূর্বধইর (পূর্ব)","upazila":"বাঙ্গরা","lat":23.72047,"lon":91.04555,"distHQ":19.0,"distBoundary":-1192,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1331,"votersFemale":1312,"votersThird":0,"votersTotal":2643,"gazettePage":9},{"id":36,"name":"হিরাপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"হিরাপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":4,"union":"পূর্বধইর (পূর্ব)","upazila":"বাঙ্গরা","lat":23.70559,"lon":91.02626,"distHQ":16.0,"distBoundary":-933,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1323,"votersFemale":1270,"votersThird":0,"votersTotal":2593,"gazettePage":9},{"id":37,"name":"হাটাশ সরকারি প্রাথমিক বিদ্যালয়","gmapName":"হাটাশ সরকারি প্রাথমিক বিদ্যালয়","unionNo":5,"union":"পূর্বধইর (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.71378,"lon":91.00219,"distHQ":15.0,"distBoundary":-2565,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1968,"votersFemale":1837,"votersThird":0,"votersTotal":3805,"gazettePage":9},{"id":38,"name":"এলখাল সরকারি প্রাথমিক বিদ্যালয়","gmapName":"এলখান সরকারি প্রাথমিক বিদ্যালয়","unionNo":5,"union":"পূর্বধইর (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.73282,"lon":91.00761,"distHQ":17.0,"distBoundary":-4133,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1455,"votersFemale":1404,"votersThird":0,"votersTotal":2859,"gazettePage":9},{"id":39,"name":"উত্তর হাটাশ সরকারি প্রাথমিক বিদ্যালয়","gmapName":"উত্তর হাটাশ সরকারি প্রাথমিক বিদ্যালয়","unionNo":5,"union":"পূর্বধইর (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.7243,"lon":91.00654,"distHQ":16.0,"distBoundary":-3303,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1021,"votersFemale":978,"votersThird":0,"votersTotal":1999,"gazettePage":9},{"id":40,"name":"মহেশপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"মহেশপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":5,"union":"পূর্বধইর (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.69507,"lon":91.00381,"distHQ":15.0,"distBoundary":-1009,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":795,"votersFemale":708,"votersThird":0,"votersTotal":1503,"gazettePage":10},{"id":41,"name":"পূর্ব ধৈইর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পূর্বধইর সরকারি প্রাথমিক বিদ্যালয়","unionNo":5,"union":"পূর্বধইর (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.701168,"lon":91.008217,"distHQ":15.0,"distBoundary":-1232,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1221,"votersFemale":1153,"votersThird":0,"votersTotal":2374,"gazettePage":10},{"id":42,"name":"নবীয়াবাদ সরকারি প্রাথমিক বিদ্যালয়","gmapName":"নবীয়াবাদ সরকারি প্রাথমিক বিদ্যালয়","unionNo":5,"union":"পূর্বধইর (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.71579,"lon":91.0231,"distHQ":18.0,"distBoundary":-1987,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1789,"votersFemale":1705,"votersThird":0,"votersTotal":3494,"gazettePage":10},{"id":43,"name":"মকলিশপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"মকলিশপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":6,"union":"বাংগরা (পূর্ব)","upazila":"বাঙ্গরা","lat":23.73523,"lon":90.99349,"distHQ":15.0,"distBoundary":-4998,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1476,"votersFemale":1498,"votersThird":0,"votersTotal":2974,"gazettePage":10},{"id":44,"name":"দৌলতপুর পশ্চিম সরকারি প্রাথমিক বিদ্যালয়","gmapName":"দৌলতপুর পশ্চিম সরকারি প্রাথমিক বিদ্যালয়","unionNo":6,"union":"বাংগরা (পূর্ব)","upazila":"বাঙ্গরা","lat":23.72755,"lon":90.98867,"distHQ":14.0,"distBoundary":-4464,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2642,"votersFemale":2585,"votersThird":0,"votersTotal":5227,"gazettePage":10},{"id":45,"name":"খামারগ্রাম ও .এস ইসলামিয়া আলিম মাদ্রাসা","gmapName":"খামারগ্রাম ও,এস ইসলামিয়া আলিম মাদ্রাসা","unionNo":6,"union":"বাংগরা (পূর্ব)","upazila":"বাঙ্গরা","lat":23.711851,"lon":90.981354,"distHQ":12.0,"distBoundary":-2765,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1698,"votersFemale":1628,"votersThird":0,"votersTotal":3326,"gazettePage":11},{"id":46,"name":"বাংগরা উমালোচনা উচ্চ বিদ্যালয়","gmapName":"বাংগরা উমালোচনা উচ্চ বিদ্যালয়","unionNo":6,"union":"বাংগরা (পূর্ব)","upazila":"বাঙ্গরা","lat":23.7143,"lon":90.99262,"distHQ":14.0,"distBoundary":-3324,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2221,"votersFemale":2147,"votersThird":0,"votersTotal":4368,"gazettePage":11},{"id":47,"name":"বিষ্ণপুর উচ্চ বিদ্যালয়","gmapName":"বিষ্ণুপুর উচ্চ বিদ্যালয়","unionNo":6,"union":"বাংগরা (পূর্ব)","upazila":"বাঙ্গরা","lat":23.71401,"lon":90.94777,"distHQ":13.0,"distBoundary":-1192,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":904,"votersFemale":874,"votersThird":0,"votersTotal":1778,"gazettePage":11},{"id":48,"name":"দিঘিরপাড় দাখিল মাদ্রাসা","gmapName":"দিঘীরপার দাখিল মাদ্রাসা","unionNo":7,"union":"বাংগরা (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.7236,"lon":90.95028,"distHQ":15.0,"distBoundary":-2244,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1670,"votersFemale":1621,"votersThird":0,"votersTotal":3291,"gazettePage":11},{"id":49,"name":"ধনপতিখোলা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"ধনপাতিখোলা সরকারি প্রাথমিক বিদ্যালয়","unionNo":7,"union":"বাংগরা (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.73494,"lon":90.9531,"distHQ":17.0,"distBoundary":-3515,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1321,"votersFemale":1216,"votersThird":0,"votersTotal":2537,"gazettePage":11},{"id":50,"name":"কালারাইয়া সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কালারাইয়া সরকারি প্রাথমিক বিদ্যালয়","unionNo":7,"union":"বাংগরা (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.73568,"lon":90.96207,"distHQ":17.0,"distBoundary":-3751,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":841,"votersFemale":811,"votersThird":0,"votersTotal":1652,"gazettePage":11},{"id":51,"name":"কোদালকাটা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কোদালকাটা সরকারি প্রাথমিক বিদ্যালয়","unionNo":7,"union":"বাংগরা (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.70537,"lon":90.93778,"distHQ":11.0,"distBoundary":-196,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1624,"votersFemale":1685,"votersThird":0,"votersTotal":3309,"gazettePage":12},{"id":52,"name":"নোয়াগাও সরকারি প্রাথমিক বিদ্যালয়","gmapName":"নোয়াগাঁও উঃ সরকারি প্রাথমিক বিদ্যালয়","unionNo":7,"union":"বাংগরা (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.71097,"lon":90.92084,"distHQ":10.0,"distBoundary":-247,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1193,"votersFemale":1175,"votersThird":0,"votersTotal":2368,"gazettePage":12},{"id":53,"name":"কাগাতুয়া সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কাগাতুয়া সরকারি প্রাথমিক বিদ্যালয়","unionNo":7,"union":"বাংগরা (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.71678,"lon":90.93195,"distHQ":17.0,"distBoundary":-1230,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1093,"votersFemale":1040,"votersThird":0,"votersTotal":2133,"gazettePage":12},{"id":54,"name":"কুড়াখাল উচ্চ বিদ্যালয়","gmapName":"কুড়াখাল উচ্চ বিদ্যালয়","unionNo":7,"union":"বাংগরা (পশ্চিম)","upazila":"বাঙ্গরা","lat":23.726441,"lon":90.93564,"distHQ":17.0,"distBoundary":-2363,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1674,"votersFemale":1578,"votersThird":0,"votersTotal":3252,"gazettePage":12},{"id":55,"name":"ব্যারেষ্টার রফিকুল ইসলাম মিয়া উচচ বিদ্যালয়","gmapName":"ব্যারিষ্টার রফিকুল ইসলাম মিয়া বালিকা উচ্চ বিদ্যালয়","unionNo":8,"union":"চাপিতলা","upazila":"বাঙ্গরা","lat":23.72628,"lon":90.95787,"distHQ":17.0,"distBoundary":-2639,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1994,"votersFemale":1996,"votersThird":0,"votersTotal":3990,"gazettePage":13},{"id":56,"name":"খাপুরা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"খাপুরা সরকারি প্রাথমিক বিদ্যালয়","unionNo":8,"union":"চাপিতলা","upazila":"বাঙ্গরা","lat":23.70333,"lon":90.98104,"distHQ":11.0,"distBoundary":-2058,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1308,"votersFemale":1248,"votersThird":0,"votersTotal":2556,"gazettePage":13},{"id":57,"name":"অজিফা খাতুন উচ্চ বিদ্যালয়","gmapName":"অজিফা খাতুন উচ্চ বিদ্যালয়","unionNo":8,"union":"চাপিতলা","upazila":"বাঙ্গরা","lat":23.69904,"lon":90.97715,"distHQ":10.5,"distBoundary":-1456,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1806,"votersFemale":1850,"votersThird":0,"votersTotal":3656,"gazettePage":13},{"id":58,"name":"চাপিতলা (দঃ) সরকারি প্রাথমিক বিদ্যালয়","gmapName":"চাপিতলা দক্ষিণ সরকারি প্রাথমিক বিদ্যালয়","unionNo":8,"union":"চাপিতলা","upazila":"বাঙ্গরা","lat":23.69569,"lon":90.98037,"distHQ":11.0,"distBoundary":-1595,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2014,"votersFemale":2136,"votersThird":0,"votersTotal":4150,"gazettePage":13},{"id":59,"name":"কামাল্লা ডেঙ্গুচন্দ্র রাজচন্দ্র সনাতন বহুমুখী বিদ্যালয়","gmapName":"কামাল্লা ডেঙ্গুচন্দ্র রাজচন্দ্র সনাতন বহুমুখী উচ্চ বিদ্যালয় (তৃতীয় তলা ভবন)","unionNo":9,"union":"কামাল্লা","upazila":"মুরাদনগর","lat":23.69542,"lon":90.91903,"distHQ":7.5,"distBoundary":-1008,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2461,"votersFemale":0,"votersThird":0,"votersTotal":2461,"gazettePage":14},{"id":60,"name":"কামাল্লা ডেঙ্গুচন্দ্র রাজচন্দ্র সনাতন বহুমুখী বিদ্যালয়","gmapName":"কামাল্লা ডেঙ্গুচন্দ্র রাজচন্দ্র সনাতন বহুমুখী উচ্চ বিদ্যালয় (দোতলা ভবন)","unionNo":9,"union":"কামাল্লা","upazila":"মুরাদনগর","lat":23.69523,"lon":90.9191,"distHQ":7.5,"distBoundary":-1020,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2576,"votersThird":0,"votersTotal":2576,"gazettePage":14},{"id":61,"name":"নোয়াগাও দক্ষিণ সরকারি প্রাথমিক বিদ্যালয়","gmapName":"নোয়াগাঁও দক্ষিণ সরকারি প্রাথমিক বিদ্যালয়","unionNo":9,"union":"কামাল্লা","upazila":"মুরাদনগর","lat":23.68165,"lon":90.91736,"distHQ":5.5,"distBoundary":-2435,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2235,"votersFemale":2299,"votersThird":0,"votersTotal":4534,"gazettePage":14},{"id":62,"name":"কামাল্লা পশ্চিম সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কামাল্লা পশ্চিম সরকারি প্রাথমিক বিদ্যালয়","unionNo":9,"union":"কামাল্লা","upazila":"মুরাদনগর","lat":23.69309,"lon":90.91146,"distHQ":7.8,"distBoundary":-1428,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2085,"votersFemale":2022,"votersThird":0,"votersTotal":4107,"gazettePage":14},{"id":63,"name":"কামারচর পশ্চিম সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কামারচর সরকারি প্রাথমিক বিদ্যালয়","unionNo":9,"union":"কামাল্লা","upazila":"মুরাদনগর","lat":23.68189,"lon":90.90057,"distHQ":7.3,"distBoundary":-1625,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2083,"votersFemale":2013,"votersThird":0,"votersTotal":4096,"gazettePage":14},{"id":64,"name":"যাত্রাপুর আশ্রাফ কামিনী উচ্চ বিদ্যালয়, গ্রাম: যাত্রাপুর","gmapName":"যাত্রাপুর আশরাফ কামিনী উচ্চ বিদ্যালয়","unionNo":10,"union":"যাত্রাপুর","upazila":"মুরাদনগর","lat":23.68551,"lon":90.94114,"distHQ":8.5,"distBoundary":-797,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1364,"votersFemale":1223,"votersThird":0,"votersTotal":2587,"gazettePage":15},{"id":65,"name":"যাত্রাপুর-নুরীয়া এতিমখানা ও মাদ্রাসা, গ্রাম: যাত্রাপুর","gmapName":"যাত্রাপুর নূরীয়া এতিমখানা ও মাদ্রাসা","unionNo":10,"union":"যাত্রাপুর","upazila":"মুরাদনগর","lat":23.68956,"lon":90.94505,"distHQ":9.0,"distBoundary":-609,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1153,"votersFemale":1154,"votersThird":0,"votersTotal":2307,"gazettePage":15},{"id":66,"name":"রঘুরামপুর সরকারি প্রাথমিক বিদ্যালয়, গ্রাম: রঘুরামপুর","gmapName":"রঘুরামপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":10,"union":"যাত্রাপুর","upazila":"মুরাদনগর","lat":23.69475,"lon":90.94803,"distHQ":11.0,"distBoundary":-792,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1575,"votersFemale":1466,"votersThird":0,"votersTotal":3041,"gazettePage":15},{"id":67,"name":"মোচাগড়া (উত্তর) সরকারি প্রাথমিক বিদ্যালয়","gmapName":"মোচাগড়া উত্তর সরকারি প্রাথমিক বিদ্যালয়","unionNo":10,"union":"যাত্রাপুর","upazila":"মুরাদনগর","lat":23.67055,"lon":90.9476,"distHQ":6.1,"distBoundary":-438,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1051,"votersFemale":1067,"votersThird":0,"votersTotal":2118,"gazettePage":15},{"id":68,"name":"মোচাগড়া (দক্ষিণ) সরকারি প্রাথমিক বিদ্যারয়","gmapName":"মোচাগড়া দক্ষিণ সরকারি প্রাথমিক বিদ্যালয়","unionNo":10,"union":"যাত্রাপুর","upazila":"মুরাদনগর","lat":23.66761,"lon":90.94698,"distHQ":6.9,"distBoundary":-726,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1414,"votersFemale":1349,"votersThird":0,"votersTotal":2763,"gazettePage":15},{"id":69,"name":"জাহেদা খাতুন মহিলা মাদ্রাসা, গ্রাম: যাত্রাপুর","gmapName":"জাহেদা খাতুন মহিলা মাদ্রাসা","unionNo":10,"union":"যাত্রাপুর","upazila":"মুরাদনগর","lat":23.6698,"lon":90.9418,"distHQ":6.2,"distBoundary":-722,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1234,"votersFemale":1150,"votersThird":0,"votersTotal":2384,"gazettePage":15},{"id":70,"name":"ভবানীপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"ভবানীপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":10,"union":"যাত্রাপুর","upazila":"মুরাদনগর","lat":23.6546,"lon":90.94065,"distHQ":3.5,"distBoundary":-1485,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2282,"votersFemale":2129,"votersThird":0,"votersTotal":4411,"gazettePage":16},{"id":71,"name":"কৈজুরী সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কৈজুরী সরকারি প্রাথমিক বিদ্যালয়","unionNo":11,"union":"রামচন্দ্রপুর (দক্ষিণ)","upazila":"মুরাদনগর","lat":23.69835,"lon":90.88702,"distHQ":15.0,"distBoundary":-678,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2544,"votersFemale":2258,"votersThird":0,"votersTotal":4802,"gazettePage":16},{"id":72,"name":"ফজিলাতুনেছা বালিকা উচ্চ বিদ্যালয়","gmapName":"ফজিলাতুননেছা বালিকা উচ্চ বিদ্যালয়","unionNo":11,"union":"রামচন্দ্রপুর (দক্ষিণ)","upazila":"মুরাদনগর","lat":23.67859,"lon":90.88774,"distHQ":9.0,"distBoundary":-861,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1182,"votersFemale":1088,"votersThird":0,"votersTotal":2270,"gazettePage":16},{"id":73,"name":"মোস্তফাপুর সুন্নিয়া দাখিল মাদ্রাসা","gmapName":"মোস্তফাপুর সুন্নিয়া দাখিল মাদ্রাসা","unionNo":11,"union":"রামচন্দ্রপুর (দক্ষিণ)","upazila":"মুরাদনগর","lat":23.68774,"lon":90.8883,"distHQ":15.0,"distBoundary":-245,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1861,"votersFemale":1528,"votersThird":0,"votersTotal":3389,"gazettePage":16},{"id":74,"name":"বাহেরচর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"বহেরচর সরকারি প্রাথমিক বিদ্যালয়","unionNo":11,"union":"রামচন্দ্রপুর (দক্ষিণ)","upazila":"মুরাদনগর","lat":23.674038,"lon":90.863859,"distHQ":13.0,"distBoundary":156,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ১৫৬ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী মুরাদনগর ধরা হয়েছে","oldLat":23.67382,"oldLon":90.86406,"plusCode":"MVF7+JG9","correctionM":32,"coordStatus":"সংশোধিত","votersMale":1610,"votersFemale":1433,"votersThird":0,"votersTotal":3043,"gazettePage":16},{"id":75,"name":"পাঁচকিত্তা উত্তর কান্দি সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পাঁচকিত্তা উত্তরকান্দি সরকারি প্রাথমিক বিদ্যালয়","unionNo":11,"union":"রামচন্দ্রপুর (দক্ষিণ)","upazila":"মুরাদনগর","lat":23.68009,"lon":90.87948,"distHQ":10.0,"distBoundary":-380,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1577,"votersFemale":1388,"votersThird":0,"votersTotal":2965,"gazettePage":17},{"id":76,"name":"বাখরাবাদ সরকারি প্রাথমিক বিদ্যালয়","gmapName":"বাখরাবাদ সরকারি প্রাথমিক বিদ্যালয়","unionNo":12,"union":"রামচন্দ্রপুর (উত্তর)","upazila":"বাঙ্গরা","lat":23.72443,"lon":90.88325,"distHQ":15.0,"distBoundary":314,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ৩১৪ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী বাঙ্গরা ধরা হয়েছে","plusCode":"PVFM+Q7M","correctionM":0,"coordStatus":"যাচাইকৃত","votersMale":1009,"votersFemale":971,"votersThird":0,"votersTotal":1980,"gazettePage":17},{"id":77,"name":"আকাববরের নেছা বালিকা উচ্চ বিদ্যালয়","gmapName":"আকাব্বরের নেছা বালিকা উচ্চ বিদ্যালয়","unionNo":12,"union":"রামচন্দ্রপুর (উত্তর)","upazila":"বাঙ্গরা","lat":23.71394,"lon":90.88074,"distHQ":11.0,"distBoundary":-268,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":739,"votersFemale":787,"votersThird":0,"votersTotal":1526,"gazettePage":17},{"id":78,"name":"অধ্যাপক আবদুল মজিদ কলেজ","gmapName":"অধ্যাপক আব্দুল মজিদ কলেজ","unionNo":12,"union":"রামচন্দ্রপুর (উত্তর)","upazila":"বাঙ্গরা","lat":23.717762,"lon":90.885734,"distHQ":11.0,"distBoundary":-75,"confidence":"মধ্যম","note":"উপজেলা সীমানা থেকে মাত্র ৭৫ মি. ভেতরে","oldLat":23.7181,"oldLon":90.8857,"plusCode":"PV9P+475","correctionM":38,"coordStatus":"সংশোধিত","votersMale":1673,"votersFemale":1581,"votersThird":0,"votersTotal":3254,"gazettePage":17},{"id":79,"name":"বি-চাপিতলা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"বি-চাপিতলা সরকারি প্রাথমিক বিদ্যালয়","unionNo":12,"union":"রামচন্দ্রপুর (উত্তর)","upazila":"বাঙ্গরা","lat":23.72269,"lon":90.90173,"distHQ":12.0,"distBoundary":-1254,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2709,"votersFemale":2583,"votersThird":0,"votersTotal":5292,"gazettePage":18},{"id":80,"name":"কাঠালিয়াকান্দা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কাঁঠালিকান্দা সরকারি প্রথমিক বিদ্যালয়","unionNo":12,"union":"রামচন্দ্রপুর (উত্তর)","upazila":"বাঙ্গরা","lat":23.71348,"lon":90.871,"distHQ":12.0,"distBoundary":195,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ১৯৫ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী বাঙ্গরা ধরা হয়েছে","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1940,"votersFemale":1959,"votersThird":0,"votersTotal":3899,"gazettePage":18},{"id":81,"name":"তেমুরিয়া সরকারি প্রাথমিক বিদ্যালয়","gmapName":"তেমুরিয়া সরকারি প্রথামিক বিদ্যালয়","unionNo":12,"union":"রামচন্দ্রপুর (উত্তর)","upazila":"বাঙ্গরা","lat":23.707137,"lon":90.894734,"distHQ":9.1,"distBoundary":15,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ১৫ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী বাঙ্গরা ধরা হয়েছে","oldLat":23.70736,"oldLon":90.89476,"plusCode":"PV4V+VV5","correctionM":25,"coordStatus":"সংশোধিত","votersMale":1302,"votersFemale":1162,"votersThird":0,"votersTotal":2464,"gazettePage":18},{"id":82,"name":"দুর্গারাম (ডি.আর) পাইলট সরকারি উচ্চ বিদ্যালয়","gmapName":"দুর্গারামপুর (ডি আর) পাইলট সরকারি উচ্চ বিদ্যালয় ( নতুন ভবন)","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.63718,"lon":90.93033,"distHQ":0.4,"distBoundary":-3284,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2941,"votersFemale":0,"votersThird":0,"votersTotal":2941,"gazettePage":19},{"id":83,"name":"দুর্গারাম (ডি.আর) পাইলট সরকারি উচ্চ বিদ্যালয়","gmapName":"দুর্গারামপুর (ডি আর) পাইলট সরকারি উচ্চ বিদ্যালয় (দোতলা ভবন)","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.63694,"lon":90.92966,"distHQ":0.5,"distBoundary":-3313,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":3000,"votersThird":0,"votersTotal":3000,"gazettePage":19},{"id":84,"name":"দিলালপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"দিলালপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.64599,"lon":90.91376,"distHQ":2.5,"distBoundary":-4122,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1916,"votersFemale":1866,"votersThird":0,"votersTotal":3782,"gazettePage":19},{"id":85,"name":"করিমপুর সরকারি প্রাথমিক বিদ্যালয় (পূর্ব দিকের ভবন)","gmapName":"কারিমপুর সরকারি প্রাথমিক বিদ্যালয়(পূর্ব দিকের ভবন)","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.66193,"lon":90.92355,"distHQ":3.0,"distBoundary":-2696,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2627,"votersFemale":0,"votersThird":0,"votersTotal":2627,"gazettePage":19},{"id":86,"name":"করিমপুর সরকারি প্রাথমিক বিদ্যালয় (পশ্চিম দিকের ভবন)","gmapName":"কারিমপুর সরকারি প্রাথমিক বিদ্যালয় (পশ্চিম দিকের ভবন)","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.66211,"lon":90.92369,"distHQ":3.0,"distBoundary":-2673,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2500,"votersThird":0,"votersTotal":2500,"gazettePage":19},{"id":87,"name":"মটকিরচর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"মটকিরচর সরকারি প্রাথমিক বিদ্যালয়","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.66963,"lon":90.88893,"distHQ":7.7,"distBoundary":-767,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1492,"votersFemale":1361,"votersThird":0,"votersTotal":2853,"gazettePage":20},{"id":88,"name":"ঘোড়াশাল আব্দুল করিম উচ্চ বিদ্যালয়","gmapName":"ঘোড়াশাল আব্দুল করিম উচ্চ বিদ্যালয়","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.65275,"lon":90.88622,"distHQ":5.9,"distBoundary":-1560,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2310,"votersFemale":2326,"votersThird":1,"votersTotal":4637,"gazettePage":20},{"id":89,"name":"ধনীরামপুর ডি.এস. ওয়াই উচ্চ বিদ্যালয়","gmapName":"ধনীরামপুর ডি এস ওয়াই উচ্চ বিদ্যালয়","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.64655,"lon":90.89979,"distHQ":3.9,"distBoundary":-2968,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1399,"votersFemale":1313,"votersThird":0,"votersTotal":2712,"gazettePage":20},{"id":90,"name":"চাঁদ মিয়া মোল্লা ডিগ্রি কলেজ","gmapName":"চাঁদমিয়া মোল্লা ডিগ্রি কলেজ","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.64039,"lon":90.86472,"distHQ":8.9,"distBoundary":-290,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2621,"votersFemale":0,"votersThird":0,"votersTotal":2621,"gazettePage":20},{"id":91,"name":"তাইমোস বেগম উচ্চ বিদ্যালয়","gmapName":"তায়মোস বেগম উচ্চ বিদ্যালয়","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.6399,"lon":90.86452,"distHQ":8.9,"distBoundary":-298,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2462,"votersThird":0,"votersTotal":2462,"gazettePage":20},{"id":92,"name":"সোনাপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"সোনাপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":13,"union":"মুরাদনগর সদর","upazila":"মুরাদনগর","lat":23.65383,"lon":90.88223,"distHQ":5.9,"distBoundary":-1212,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1692,"votersFemale":1517,"votersThird":0,"votersTotal":3209,"gazettePage":21},{"id":93,"name":"গুঞ্জর উত্তরপাড়া হাফেজিয়া এতিমখানা মাদ্রাসা","gmapName":"গুঞ্জর উত্তর পাড়া হাফেজিয়া এতিমখানা মাদ্রাসা","unionNo":14,"union":"নবীপুর (পূর্ব)","upazila":"মুরাদনগর","lat":23.65117,"lon":90.9871,"distHQ":7.2,"distBoundary":-599,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1422,"votersFemale":1323,"votersThird":0,"votersTotal":2745,"gazettePage":21},{"id":94,"name":"গুঞ্জর (উত্তর) সরকারি প্রাথমিক বিদ্যালয়","gmapName":"গুঞ্জর (উত্তর) সরকারি প্রাথমিক বিদ্যালয়","unionNo":14,"union":"নবীপুর (পূর্ব)","upazila":"মুরাদনগর","lat":23.64535,"lon":90.9871,"distHQ":6.3,"distBoundary":-660,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1350,"votersFemale":1327,"votersThird":0,"votersTotal":2677,"gazettePage":21},{"id":95,"name":"গুঞ্জর (দক্ষিণ) সরকারি প্রাথমিক বিদ্যালয়","gmapName":"গুঞ্জর (দক্ষিণ) সরকারি প্রাথমিক বিদ্যালয়","unionNo":14,"union":"নবীপুর (পূর্ব)","upazila":"মুরাদনগর","lat":23.63991,"lon":90.98242,"distHQ":5.5,"distBoundary":-695,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1913,"votersFemale":1827,"votersThird":0,"votersTotal":3740,"gazettePage":21},{"id":96,"name":"বিয়াম ল্যাবরেটরী স্কুল","gmapName":"বিয়াম ল্যাবরেটরী স্কুল","unionNo":14,"union":"নবীপুর (পূর্ব)","upazila":"মুরাদনগর","lat":23.64497,"lon":90.96936,"distHQ":4.6,"distBoundary":-886,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1777,"votersFemale":1862,"votersThird":1,"votersTotal":3640,"gazettePage":21},{"id":97,"name":"গকুলনগর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"গকুলনগর সরকারি প্রাথমিক বিদ্যালয়","unionNo":14,"union":"নবীপুর (পূর্ব)","upazila":"মুরাদনগর","lat":23.65556,"lon":90.98074,"distHQ":7.2,"distBoundary":-512,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1354,"votersFemale":1288,"votersThird":0,"votersTotal":2642,"gazettePage":22},{"id":98,"name":"বাখরনগর উচ্চ বিদ্যানিকেতন","gmapName":"বাখরনগর উচ্চ বিদ্যানিকেতন","unionNo":14,"union":"নবীপুর (পূর্ব)","upazila":"বাঙ্গরা","lat":23.660387,"lon":90.971391,"distHQ":6.5,"distBoundary":-167,"confidence":"যাচাই প্রয়োজন","note":"পুরাতন ইউনিয়ন নবীপুর (পূর্ব)-এর অন্য কেন্দ্রগুলো মুরাদনগর-এ পড়েছে, কিন্তু এই কেন্দ্রের পিন নতুন দুই ম্যাপেই বাঙ্গরা সীমানার ভেতরে (বাখরনগর এলাকা) — ইউনিয়ন বিভাজন নিশ্চিত করুন","oldLat":23.660692,"oldLon":90.971838,"plusCode":"MX6C+5H2","correctionM":57,"coordStatus":"সংশোধিত","votersMale":1402,"votersFemale":1428,"votersThird":0,"votersTotal":2830,"gazettePage":22},{"id":99,"name":"নজরুল একাডেমী","gmapName":"নজরুল একাডেমি","unionNo":14,"union":"নবীপুর (পূর্ব)","upazila":"বাঙ্গরা","lat":23.66196,"lon":90.96559,"distHQ":6.3,"distBoundary":-338,"confidence":"যাচাই প্রয়োজন","note":"পুরাতন ইউনিয়ন নবীপুর (পূর্ব)-এর অন্য কেন্দ্রগুলো মুরাদনগর-এ পড়েছে, কিন্তু এই কেন্দ্রের পিন নতুন দুই ম্যাপেই বাঙ্গরা সীমানার ভেতরে (বাখরনগর এলাকা) — ইউনিয়ন বিভাজন নিশ্চিত করুন","plusCode":"MX68+P5W","correctionM":0,"coordStatus":"যাচাইকৃত","votersMale":1273,"votersFemale":1243,"votersThird":0,"votersTotal":2516,"gazettePage":22},{"id":100,"name":"বাখরনগর (পশ্চিম) সরকারি প্রাথমিক বিদ্যালয়","gmapName":"বাখরনগর পশ্চিম সরকারি প্রাথমিক বিদ্যালয়","unionNo":14,"union":"নবীপুর (পূর্ব)","upazila":"বাঙ্গরা","lat":23.658288,"lon":90.965453,"distHQ":5.9,"distBoundary":-6,"confidence":"যাচাই প্রয়োজন","note":"উপজেলা সীমানা থেকে মাত্র ৬ মি. ভেতরে; পুরাতন ইউনিয়ন নবীপুর (পূর্ব)-এর অন্য কেন্দ্রগুলো মুরাদনগর-এ পড়েছে, কিন্তু এই কেন্দ্রের পিন নতুন দুই ম্যাপেই বাঙ্গরা সীমানার ভেতরে (বাখরনগর এলাকা) — ইউনিয়ন বিভাজন নিশ্চিত করুন","oldLat":23.65888,"oldLon":90.96193,"plusCode":"MX58+858","correctionM":365,"coordStatus":"সংশোধিত","votersMale":1679,"votersFemale":1739,"votersThird":0,"votersTotal":3418,"gazettePage":22},{"id":101,"name":"বাখরনগর (পূর্ব) সরকারি প্রাথমিক বিদ্যালয়","gmapName":"বাখরনগর পূর্ব সরকারি প্রাথমিক বিদ্যালয়","unionNo":14,"union":"নবীপুর (পূর্ব)","upazila":"বাঙ্গরা","lat":23.662012,"lon":90.972578,"distHQ":6.8,"distBoundary":-302,"confidence":"যাচাই প্রয়োজন","note":"পুরাতন ইউনিয়ন নবীপুর (পূর্ব)-এর অন্য কেন্দ্রগুলো মুরাদনগর-এ পড়েছে, কিন্তু এই কেন্দ্রের পিন নতুন দুই ম্যাপেই বাঙ্গরা সীমানার ভেতরে (বাখরনগর এলাকা) — ইউনিয়ন বিভাজন নিশ্চিত করুন","oldLat":23.66213,"oldLon":90.9728,"plusCode":"MX6F+R24","correctionM":26,"coordStatus":"সংশোধিত","votersMale":1474,"votersFemale":1433,"votersThird":0,"votersTotal":2907,"gazettePage":22},{"id":102,"name":"মুরাদনগর মডেল সরকারি প্রাথমিক বিদ্যালয়","gmapName":"মুরাদনগর মডেল সরকারি প্রাথমিক বিদ্যালয়","unionNo":15,"union":"নবীপুর (পশ্চিম)","upazila":"মুরাদনগর","lat":23.6376,"lon":90.9304,"distHQ":0.3,"distBoundary":-3313,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2169,"votersFemale":2144,"votersThird":0,"votersTotal":4313,"gazettePage":23},{"id":103,"name":"রহিমপুর (উত্তর) কমিউনিটি প্রাথমিক বিদ্যালয়","gmapName":"রহিমপুর উত্তর কমিইনিটি প্রাথমিক বিদ্যালয়","unionNo":15,"union":"নবীপুর (পশ্চিম)","upazila":"মুরাদনগর","lat":23.63968,"lon":90.94313,"distHQ":1.1,"distBoundary":-2308,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2030,"votersFemale":1965,"votersThird":0,"votersTotal":3995,"gazettePage":23},{"id":104,"name":"নবীপর সরকারি প্রাথমিক বিদ্যারয়","gmapName":"নবীপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":15,"union":"নবীপুর (পশ্চিম)","upazila":"মুরাদনগর","lat":23.63931,"lon":90.94918,"distHQ":1.7,"distBoundary":-1708,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1637,"votersFemale":1683,"votersThird":0,"votersTotal":3320,"gazettePage":23},{"id":105,"name":"নবীপুর (উত্তর) সরকারি প্রাথমিক বিদ্যালয়","gmapName":"নবীপুর উত্তরপাড়া সরকারি প্রাথমিক বিদ্যালয়","unionNo":15,"union":"নবীপুর (পশ্চিম)","upazila":"মুরাদনগর","lat":23.64689,"lon":90.95124,"distHQ":3.4,"distBoundary":-1306,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1396,"votersFemale":1394,"votersThird":0,"votersTotal":2790,"gazettePage":24},{"id":106,"name":"কোম্পানীগঞ্জ বদিউল আলম উচ্চ বিদ্যালয়, (দক্ষিণ) পাশের্বর ভবন)","gmapName":"কোম্পানীগঞ্জ বদিউল আলম উচ্চ বিদ্যালয় পশ্চিম পার্শ্বের বিল্ডিং","unionNo":15,"union":"নবীপুর (পশ্চিম)","upazila":"মুরাদনগর","lat":23.63673,"lon":90.96747,"distHQ":3.6,"distBoundary":-34,"confidence":"মধ্যম","note":"উপজেলা সীমানা থেকে মাত্র ৩৪ মি. ভেতরে; নির্বাচনী ম্যাপ ও গুগল ম্যাপে ভবনের (দক্ষিণ/পশ্চিম) ক্রম উল্টো","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2915,"votersFemale":0,"votersThird":0,"votersTotal":2915,"gazettePage":24},{"id":107,"name":"কোম্পানীগঞ্জ বদিউল আলম উচ্চ বিদ্যালয়, (পশ্চিম) পাশের্বর ভবন)","gmapName":"কোম্পানীগঞ্জ বদিউল আলম উচ্চ বিদ্যালয় দক্ষিণ পার্শ্বের বিল্ডিং","unionNo":15,"union":"নবীপুর (পশ্চিম)","upazila":"মুরাদনগর","lat":23.63606,"lon":90.96747,"distHQ":3.6,"distBoundary":27,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ২৭ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী মুরাদনগর ধরা হয়েছে; নির্বাচনী ম্যাপ ও গুগল ম্যাপে ভবনের (দক্ষিণ/পশ্চিম) ক্রম উল্টো","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2862,"votersThird":0,"votersTotal":2862,"gazettePage":24},{"id":108,"name":"কুলুবাড়ি সরকারি প্রথামকি বিদ্যারয়","gmapName":"কুলিবাড়ী সরকারি প্রাথমিক বিদ্যালয়","unionNo":15,"union":"নবীপুর (পশ্চিম)","upazila":"মুরাদনগর","lat":23.64812,"lon":90.96313,"distHQ":5.9,"distBoundary":-1117,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1399,"votersFemale":1405,"votersThird":0,"votersTotal":2804,"gazettePage":24},{"id":109,"name":"ধামঘর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"ধামঘর সরকারি প্রাথমিক বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.6261,"lon":90.94771,"distHQ":3.9,"distBoundary":-1161,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1870,"votersFemale":1762,"votersThird":0,"votersTotal":3632,"gazettePage":25},{"id":110,"name":"ধামঘর শাহ কাজেম আলীম মাদ্রাসা","gmapName":"ধামঘর শাহ কাজেম আলিম মাদ্রাসা","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.62743,"lon":90.94574,"distHQ":3.2,"distBoundary":-1406,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":960,"votersFemale":904,"votersThird":0,"votersTotal":1864,"gazettePage":25},{"id":111,"name":"ভূবনঘর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"ভূবনঘর সরকারি প্রাথমিক বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.63176,"lon":90.92977,"distHQ":1.0,"distBoundary":-2927,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1410,"votersFemale":1422,"votersThird":0,"votersTotal":2832,"gazettePage":25},{"id":112,"name":"ভূবনঘর নহল এ, এ বি, এস উচ্চ বিদ্যালয়","gmapName":"ভূবনঘর নহল এ এ বি এস উচ্চ বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.62813,"lon":90.93121,"distHQ":1.6,"distBoundary":-2576,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1192,"votersFemale":1108,"votersThird":0,"votersTotal":2300,"gazettePage":25},{"id":113,"name":"রায়তলা ভাগলপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"রায়তলা ভাগলপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.617587,"lon":90.924359,"distHQ":3.2,"distBoundary":-2821,"confidence":"যাচাই প্রয়োজন","note":"গুগল ম্যাপে কেন্দ্র ১১৬-এর সাথে প্রায় একই স্থানাঙ্ক (ভিন্ন প্রতিষ্ঠান) — পিন যাচাই করুন","oldLat":23.61938,"oldLon":90.92373,"plusCode":"JW9F+2PQ","correctionM":209,"coordStatus":"সংশোধিত","votersMale":1485,"votersFemale":1405,"votersThird":0,"votersTotal":2890,"gazettePage":25},{"id":114,"name":"গাইটুলী সরকারি প্রাথমিক বিদ্যালয়","gmapName":"গাইটুলী সরকারি প্রাথমিক বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.61559,"lon":90.93001,"distHQ":3.0,"distBoundary":-2091,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1167,"votersFemale":1110,"votersThird":0,"votersTotal":2277,"gazettePage":25},{"id":115,"name":"পরমতলা শব্দর খান উচ্চ বিদ্যালয়","gmapName":"পরমতলা শব্দর খান উচ্চ বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.60792,"lon":90.93029,"distHQ":3.9,"distBoundary":-1761,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2051,"votersFemale":1869,"votersThird":0,"votersTotal":3920,"gazettePage":26},{"id":116,"name":"লক্ষীপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"লক্ষীপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.61936,"lon":90.92373,"distHQ":3.2,"distBoundary":-2820,"confidence":"যাচাই প্রয়োজন","note":"গুগল ম্যাপে কেন্দ্র ১১৩-এর সাথে প্রায় একই স্থানাঙ্ক (ভিন্ন প্রতিষ্ঠান) — পিন যাচাই করুন","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1101,"votersFemale":1051,"votersThird":0,"votersTotal":2152,"gazettePage":26},{"id":117,"name":"পরমতলা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পরমতলা সরকারি প্রাথমিক বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.60271,"lon":90.93077,"distHQ":4.6,"distBoundary":-1544,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1594,"votersFemale":1591,"votersThird":0,"votersTotal":3185,"gazettePage":26},{"id":118,"name":"সিদ্ধেশবী সরকারি প্রাথমিক বিদ্যালয়","gmapName":"সিদ্ধেশ্বরী সরকারি প্রাথমিক বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.58782,"lon":90.9276,"distHQ":6.5,"distBoundary":-1743,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2039,"votersFemale":1984,"votersThird":0,"votersTotal":4023,"gazettePage":26},{"id":119,"name":"মুগসাইর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"মুগসরাই সরকারি প্রাথমিক বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.60439,"lon":90.9205,"distHQ":5.0,"distBoundary":-2603,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":893,"votersFemale":807,"votersThird":0,"votersTotal":1700,"gazettePage":26},{"id":120,"name":"কৃষ্ণপুর সরকারি প্রাথমিক বিদ্যারয়","gmapName":"কৃষ্ণপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.58149,"lon":90.92458,"distHQ":7.2,"distBoundary":-1396,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1768,"votersFemale":1660,"votersThird":0,"votersTotal":3428,"gazettePage":26},{"id":121,"name":"খুরুইল আজগরিয়া আলীম মাদ্রাসা","gmapName":"খুরুইল আজগরিয়া আলীম মাদ্রাসা","unionNo":16,"union":"ধামঘর","upazila":"মুরাদনগর","lat":23.567937,"lon":90.929672,"distHQ":8.8,"distBoundary":6,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ৬ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী মুরাদনগর ধরা হয়েছে","oldLat":23.56815,"oldLon":90.93016,"plusCode":"HW9H+5VF","correctionM":55,"coordStatus":"সংশোধিত","votersMale":901,"votersFemale":893,"votersThird":0,"votersTotal":1794,"gazettePage":26},{"id":122,"name":"বড়ইয়াকুড়ি সরকারি প্রাথমিক বিদ্যালয়","gmapName":"বড়ইকুড়ি সরকারি প্রাথমিক বিদ্যালয়","unionNo":17,"union":"জাহাপুর","upazila":"মুরাদনগর","lat":23.61459,"lon":90.8713,"distHQ":12.0,"distBoundary":-656,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1826,"votersFemale":1745,"votersThird":0,"votersTotal":3571,"gazettePage":27},{"id":123,"name":"জাহাপুর কমলাকান্ত একাডেমী ও কলেজ","gmapName":"জাহাপুর কমলাকান্ত একাডেমী ও কলেজ","unionNo":17,"union":"জাহাপুর","upazila":"মুরাদনগর","lat":23.620988,"lon":90.860297,"distHQ":11.0,"distBoundary":279,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ২৭৯ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী মুরাদনগর ধরা হয়েছে","oldLat":23.6213,"oldLon":90.86021,"plusCode":"JVC6+94V","correctionM":36,"coordStatus":"সংশোধিত","votersMale":2370,"votersFemale":2393,"votersThird":0,"votersTotal":4763,"gazettePage":27},{"id":124,"name":"সাতমোড়া সরকারি প্রাথমিক বিদ্যারয়","gmapName":"সাতমোড়া সরকারি প্রাথমিক বিদ্যালয়","unionNo":17,"union":"জাহাপুর","upazila":"মুরাদনগর","lat":23.6367,"lon":90.88115,"distHQ":8.4,"distBoundary":-1867,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1850,"votersFemale":1727,"votersThird":0,"votersTotal":3577,"gazettePage":27},{"id":125,"name":"গাংগাটিয়া সরকারি বিদ্যালয়","gmapName":"গাংগাটিয়া সরকারি প্রাথমিক বিদ্যালয়","unionNo":17,"union":"জাহাপুর","upazila":"মুরাদনগর","lat":23.63248,"lon":90.87133,"distHQ":9.8,"distBoundary":-1218,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1567,"votersFemale":1576,"votersThird":0,"votersTotal":3143,"gazettePage":27},{"id":126,"name":"রানী মুহরী সরকারি প্রাথমিক বিদ্যালয়","gmapName":"রানীমুহুরী সরকারি প্রাথমিক বিদ্যালয়","unionNo":17,"union":"জাহাপুর","upazila":"মুরাদনগর","lat":23.62617,"lon":90.87959,"distHQ":9.4,"distBoundary":-1721,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1217,"votersFemale":1154,"votersThird":0,"votersTotal":2371,"gazettePage":27},{"id":127,"name":"পায়ব সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পায়ব সরকারি প্রাথমিক বিদ্যালয়","unionNo":17,"union":"জাহাপুর","upazila":"মুরাদনগর","lat":23.622463,"lon":90.907641,"distHQ":6.6,"distBoundary":-3961,"confidence":"যাচাই প্রয়োজন","note":"গুগল ম্যাপে কেন্দ্র ১২৮-এর সাথে প্রায় একই স্থানাঙ্ক (ভিন্ন প্রতিষ্ঠান) — পিন যাচাই করুন","oldLat":23.63201,"oldLon":90.90204,"plusCode":"JWC5+X3J","correctionM":1205,"coordStatus":"সংশোধিত","votersMale":1689,"votersFemale":1676,"votersThird":0,"votersTotal":3365,"gazettePage":28},{"id":128,"name":"শুশুণ্ডা ইসলামিয়া আলিম মাদ্রাসা","gmapName":"শুশুন্ডা ইসলামিয়া আলিম মাদ্রাসা","unionNo":17,"union":"জাহাপুর","upazila":"মুরাদনগর","lat":23.63201,"lon":90.90204,"distHQ":2.5,"distBoundary":-3961,"confidence":"যাচাই প্রয়োজন","note":"গুগল ম্যাপে কেন্দ্র ১২৭-এর সাথে প্রায় একই স্থানাঙ্ক (ভিন্ন প্রতিষ্ঠান) — পিন যাচাই করুন","plusCode":"JWJ2+QRQ","correctionM":0,"coordStatus":"যাচাইকৃত","votersMale":1984,"votersFemale":1998,"votersThird":0,"votersTotal":3982,"gazettePage":28},{"id":129,"name":"দড়িকান্দি সরকারি প্রাথমিক বিদ্যালয়","gmapName":"দড়িকান্দি সরকারি প্রাথমিক বিদ্যালয়","unionNo":17,"union":"জাহাপুর","upazila":"মুরাদনগর","lat":23.63427,"lon":90.9206,"distHQ":2.1,"distBoundary":-3854,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1974,"votersFemale":1872,"votersThird":1,"votersTotal":3847,"gazettePage":28},{"id":130,"name":"বোড়ারচর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"বোড়ারচর সরকারি প্রাথমিক বিদ্যালয়","unionNo":18,"union":"ছালিয়াকান্দি","upazila":"মুরাদনগর","lat":23.60591,"lon":90.86834,"distHQ":13.0,"distBoundary":-485,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1019,"votersFemale":998,"votersThird":0,"votersTotal":2017,"gazettePage":28},{"id":131,"name":"সুবিলারচর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"সুবিলারচর সরকারি প্রাথমিক বিদ্যালয়","unionNo":18,"union":"ছালিয়াকান্দি","upazila":"মুরাদনগর","lat":23.60573,"lon":90.86199,"distHQ":13.0,"distBoundary":-53,"confidence":"মধ্যম","note":"উপজেলা সীমানা থেকে মাত্র ৫৩ মি. ভেতরে","plusCode":"JV46+8R3","correctionM":0,"coordStatus":"যাচাইকৃত","votersMale":1489,"votersFemale":1407,"votersThird":0,"votersTotal":2896,"gazettePage":28},{"id":132,"name":"নেয়ামতকান্দি সরকারি প্রাথমিক বিদ্যালয়","gmapName":"নেয়ামতকান্দি সরকারি প্রাথমিক বিদ্যালয়","unionNo":18,"union":"ছালিয়াকান্দি","upazila":"মুরাদনগর","lat":23.58767,"lon":90.87032,"distHQ":15.0,"distBoundary":-399,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2037,"votersFemale":1813,"votersThird":0,"votersTotal":3850,"gazettePage":29},{"id":133,"name":"আমপাল সরকারি প্রাথমিক বিদ্যালয়","gmapName":"আমপাল সরকারি প্রাথমিক বিদ্যালয়","unionNo":18,"union":"ছালিয়াকান্দি","upazila":"মুরাদনগর","lat":23.58301,"lon":90.88485,"distHQ":12.0,"distBoundary":-1679,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1514,"votersFemale":1384,"votersThird":0,"votersTotal":2898,"gazettePage":29},{"id":134,"name":"ছালিয়াকান্দি ইন্দ্রভূষণ উচ্চ বিদ্যালয় (দক্ষিণপাশের চার তলা ভবন)","gmapName":"ছালিয়াকান্দি ইন্দ্রুভূষ্ণ উচ্চ বিদ্যালয় দক্ষিণ পাশের চার তলা ভবন","unionNo":18,"union":"ছালিয়াকান্দি","upazila":"মুরাদনগর","lat":23.57741,"lon":90.86836,"distHQ":16.0,"distBoundary":111,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ১১১ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী মুরাদনগর ধরা হয়েছে","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2833,"votersFemale":0,"votersThird":0,"votersTotal":2833,"gazettePage":29},{"id":135,"name":"ছালিয়াকান্দি ইন্দ্রভূষণ উচ্চ বিদ্যালয় (উত্তর পূর্ব পাশের পুরনো ভবন)","gmapName":"ছালিয়াকান্দি ইন্দ্রুভূষণ উচ্চ বিদ্যালয় উত্তরপূর্ব পাশের পুরনো ভবন","unionNo":18,"union":"ছালিয়াকান্দি","upazila":"মুরাদনগর","lat":23.5775,"lon":90.86836,"distHQ":16.0,"distBoundary":108,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ১০৮ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী মুরাদনগর ধরা হয়েছে","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2717,"votersThird":0,"votersTotal":2717,"gazettePage":29},{"id":136,"name":"দারোরা দীনেশ চন্দ্র উচ্চ বিদ্যালয়","gmapName":"দারোরা দিদেশ চন্দ্র উচ্চ বিদ্যালয়","unionNo":19,"union":"দারোরা","upazila":"মুরাদনগর","lat":23.61193,"lon":90.90681,"distHQ":5.9,"distBoundary":-4165,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2215,"votersFemale":2199,"votersThird":0,"votersTotal":4414,"gazettePage":30},{"id":137,"name":"কাজিয়াতল (উ:) সরকারি প্রাথমিক বিদ্যালয়","gmapName":"কাজিয়াতল উঃ সরকারি প্রাথমিক বিদ্যালয়","unionNo":19,"union":"দারোরা","upazila":"মুরাদনগর","lat":23.59936,"lon":90.89735,"distHQ":8.2,"distBoundary":-3403,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1828,"votersFemale":1727,"votersThird":0,"votersTotal":3555,"gazettePage":30},{"id":138,"name":"কাজিয়াতল রহিম রহমান মোল্লা উচ্চ বিদ্যালয়","gmapName":"কাজিয়াতল রহিম-রহমান মোল্লা উচ্চ বিদ্যালয়","unionNo":19,"union":"দারোরা","upazila":"মুরাদনগর","lat":23.59356,"lon":90.89789,"distHQ":9.4,"distBoundary":-3198,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2409,"votersFemale":2168,"votersThird":0,"votersTotal":4577,"gazettePage":31},{"id":139,"name":"পালাসুতা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পালাসূতা সরকারি প্রাথমিক বিদ্যালয়","unionNo":19,"union":"দারোরা","upazila":"মুরাদনগর","lat":23.61026,"lon":90.89369,"distHQ":7.1,"distBoundary":-2841,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1568,"votersFemale":1525,"votersThird":0,"votersTotal":3093,"gazettePage":31},{"id":140,"name":"পুটিয়াজুড়ী সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পুটিয়াজুড়ী সরকারি প্রাথমিক বিদ্যালয়","unionNo":19,"union":"দারোরা","upazila":"মুরাদনগর","lat":23.60199,"lon":90.87987,"distHQ":9.7,"distBoundary":-1717,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1195,"votersFemale":1116,"votersThird":0,"votersTotal":2311,"gazettePage":31},{"id":141,"name":"বাঁশকাইট পীতাম্বর জুবিলী উচ্চ বিদ্যালয়","gmapName":"বাঁশকাইট পীতম্বর জুবলী উচ্চ বিদ্যালয় পশ্চিম পার্শ্বের টিনসেট ভবন।","unionNo":20,"union":"পাহাড়পুর","upazila":"মুরাদনগর","lat":23.57061,"lon":90.91293,"distHQ":9.2,"distBoundary":-965,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2927,"votersFemale":0,"votersThird":0,"votersTotal":2927,"gazettePage":32},{"id":142,"name":"বাঁশকাইট পীতাম্বর জুবিলী উচ্চ বিদ্যালয়","gmapName":"বাঁশকাইট পীতম্বর জুবলী উচ্চ বিদ্যালয় দোতলা ভবন।","unionNo":20,"union":"পাহাড়পুর","upazila":"মুরাদনগর","lat":23.57061,"lon":90.91292,"distHQ":9.2,"distBoundary":-966,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2771,"votersThird":0,"votersTotal":2771,"gazettePage":32},{"id":143,"name":"পাঁচপুকুরিয়া বাজার উচ্চ বিদ্যালয়","gmapName":"পাঁচপুকুড়িয়া বাজার উচ্চ বিদ্যালয়","unionNo":20,"union":"পাহাড়পুর","upazila":"মুরাদনগর","lat":23.5558,"lon":90.86844,"distHQ":19.0,"distBoundary":153,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ১৫৩ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী মুরাদনগর ধরা হয়েছে","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1528,"votersFemale":1453,"votersThird":0,"votersTotal":2981,"gazettePage":32},{"id":144,"name":"ভিটি পঁাচপুকুরিয়া বাজর উচ্চ বিদ্যালয়","gmapName":"ভিটিপাঁচপুকুরিয়া সরকারি প্রাথমিক বিদ্যালয়","unionNo":20,"union":"পাহাড়পুর","upazila":"মুরাদনগর","lat":23.55161,"lon":90.8779,"distHQ":17.0,"distBoundary":-411,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1910,"votersFemale":1783,"votersThird":0,"votersTotal":3693,"gazettePage":33},{"id":145,"name":"পাহাড়পুর উত্তর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পাহাড়পুর উত্তর সরকারি প্রাথমিক বিদ্যালয়","unionNo":20,"union":"পাহাড়পুর","upazila":"মুরাদনগর","lat":23.5537,"lon":90.90555,"distHQ":12.0,"distBoundary":-1191,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1827,"votersFemale":1776,"votersThird":0,"votersTotal":3603,"gazettePage":33},{"id":146,"name":"পাহাড়পুর এমদাদুল উলুম ইসলামিয়া মাদ্রাসা","gmapName":"পাহাড়পুর এমদাদুল উলুম ইসলামিয়া মাদ্রাসা","unionNo":20,"union":"পাহাড়পুর","upazila":"মুরাদনগর","lat":23.55799,"lon":90.90638,"distHQ":11.0,"distBoundary":-1364,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1896,"votersFemale":1783,"votersThird":0,"votersTotal":3679,"gazettePage":33},{"id":147,"name":"পাহাড়পুর গ্রান্দ্রা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"পাহাড়পুর গান্দ্রা সরকারি প্রাথমিক বিদ্যালয়","unionNo":21,"union":"বাবুটিপাড়া","upazila":"মুরাদনগর","lat":23.54686,"lon":90.90812,"distHQ":12.0,"distBoundary":-708,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2316,"votersFemale":2178,"votersThird":0,"votersTotal":4494,"gazettePage":34},{"id":148,"name":"দৈয়ারা সরকারি প্রাথমিক বিদ্যালয়","gmapName":"দৈয়ারা সরকারি প্রাথমিক বিদ্যালয়","unionNo":21,"union":"বাবুটিপাড়া","upazila":"মুরাদনগর","lat":23.53359,"lon":90.89311,"distHQ":15.0,"distBoundary":-1610,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1254,"votersFemale":1198,"votersThird":0,"votersTotal":2452,"gazettePage":34},{"id":149,"name":"রামপুর দক্ষিক সরকারি প্রাথমিক বিদ্যালয়","gmapName":"রামপুর দঃ সরকারি প্রাথমিক বিদ্যালয়","unionNo":21,"union":"বাবুটিপাড়া","upazila":"মুরাদনগর","lat":23.52264,"lon":90.87778,"distHQ":18.0,"distBoundary":-88,"confidence":"মধ্যম","note":"উপজেলা সীমানা থেকে মাত্র ৮৮ মি. ভেতরে","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1866,"votersFemale":1719,"votersThird":0,"votersTotal":3585,"gazettePage":34},{"id":150,"name":"বাবুটিপাড়া ভূইয়া বাড়ি ফোরকানিয়া মাদ্রাসা","gmapName":"বাবুটিপাড়া ভূইয়াবাড়ী ফোরকানীয়া মাদ্রাসা","unionNo":21,"union":"বাবুটিপাড়া","upazila":"মুরাদনগর","lat":23.52836,"lon":90.8928,"distHQ":16.0,"distBoundary":-1431,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1496,"votersFemale":1402,"votersThird":0,"votersTotal":2898,"gazettePage":35},{"id":151,"name":"বাবুটিপাড়া সরকারি প্রাথমিক বিদ্যালয়","gmapName":"বাবুটিপাড়া সরকারি প্রাথমিক বিদ্যালয়","unionNo":21,"union":"বাবুটিপাড়া","upazila":"মুরাদনগর","lat":23.52182,"lon":90.89492,"distHQ":165.0,"distBoundary":-754,"confidence":"উচ্চ","note":"নির্বাচনী ম্যাপে দূরত্ব \"১৬৫ কিমি\" লেখা — সম্ভবত ১৬.৫ কিমি (টাইপো)","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1475,"votersFemale":1412,"votersThird":0,"votersTotal":2887,"gazettePage":35},{"id":152,"name":"গোমতা ইসহাকিয়া উচ্চ বিদ্যালয়","gmapName":"গোমতা ইসহাকিয়া উচ্চ বিদ্যালয়","unionNo":21,"union":"বাবুটিপাড়া","upazila":"মুরাদনগর","lat":23.506212,"lon":90.885078,"distHQ":21.0,"distBoundary":5,"confidence":"মধ্যম","note":"গুগল পিন নতুন উপজেলা সীমানার ৫ মি. বাইরে (সীমানা রেখার কাছে); ইউনিয়ন অনুযায়ী মুরাদনগর ধরা হয়েছে","oldLat":23.5063,"oldLon":90.88483,"plusCode":"GV4P+F2P","correctionM":27,"coordStatus":"সংশোধিত","votersMale":1582,"votersFemale":1460,"votersThird":0,"votersTotal":3042,"gazettePage":35},{"id":153,"name":"নোয়াপুস্করিনী কেরামতিয়া দাখিল মাদ্রাসা","gmapName":"নোয়াপুস্করিনী কেরমতিয়া দাখিল মাদ্রাসা","unionNo":21,"union":"বাবুটিপাড়া","upazila":"মুরাদনগর","lat":23.51823,"lon":90.89931,"distHQ":16.0,"distBoundary":-168,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1282,"votersFemale":1296,"votersThird":0,"votersTotal":2578,"gazettePage":35},{"id":154,"name":"চৈনপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"চৈনপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":22,"union":"টনকী","upazila":"বাঙ্গরা","lat":23.68141,"lon":90.95068,"distHQ":8.5,"distBoundary":-170,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1956,"votersFemale":1716,"votersThird":0,"votersTotal":3672,"gazettePage":36},{"id":155,"name":"হানিফ সরকার উচ্চ বিদ্যালয় (তিন তলা ভবন)","gmapName":"হানিফা সরকার উচ্চ বিদ্যালয় তিনতলা ভবন","unionNo":22,"union":"টনকী","upazila":"বাঙ্গরা","lat":23.67987,"lon":90.96929,"distHQ":9.0,"distBoundary":-1041,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":2731,"votersFemale":0,"votersThird":0,"votersTotal":2731,"gazettePage":36},{"id":156,"name":"হানিফ সরকার উচ্চ বিদ্যালয় (২য় তলা ভবন)","gmapName":"হানিফা সরকার উচ্চ বিদ্যালয় দোতলা ভবন","unionNo":22,"union":"টনকী","upazila":"বাঙ্গরা","lat":23.6798,"lon":90.96934,"distHQ":9.0,"distBoundary":-1050,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":0,"votersFemale":2784,"votersThird":0,"votersTotal":2784,"gazettePage":36},{"id":157,"name":"বাইড়া মোঃ আরিফ উচ্চ বিদ্যালয় ও কলেজ","gmapName":"বাইড়া মোঃ আরিফ স্কুল এন্ড কলেজ","unionNo":22,"union":"টনকী","upazila":"বাঙ্গরা","lat":23.67649,"lon":90.98831,"distHQ":9.6,"distBoundary":-691,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1793,"votersFemale":1825,"votersThird":0,"votersTotal":3618,"gazettePage":36},{"id":158,"name":"মাজুর আল আরাফা হাফেজীয়া মাদ্রাসা","gmapName":"মাজুর আল আরাফ হাফেজিয়া মাদ্রাসা","unionNo":22,"union":"টনকী","upazila":"বাঙ্গরা","lat":23.66937,"lon":90.98801,"distHQ":5.4,"distBoundary":-485,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1310,"votersFemale":1347,"votersThird":0,"votersTotal":2657,"gazettePage":37},{"id":159,"name":"অনন্তপুর সরকারি প্রাথমিক বিদ্যালয়","gmapName":"অনন্তপুর সরকারি প্রাথমিক বিদ্যালয়","unionNo":22,"union":"টনকী","upazila":"বাঙ্গরা","lat":23.68697,"lon":90.99249,"distHQ":12.0,"distBoundary":-1207,"confidence":"উচ্চ","note":"","coordStatus":"ম্যাপে সংরক্ষিত","votersMale":1464,"votersFemale":1442,"votersThird":0,"votersTotal":2906,"gazettePage":37}];
+    const BOUNDARIES = [{"name":"বাঙ্গরা উপজেলা সীমানা","coords":[[23.71068,90.86936],[23.70921,90.86991],[23.70795,90.87001],[23.70843,90.87262],[23.70841,90.87389],[23.70804,90.87479],[23.70733,90.87543],[23.70682,90.87553],[23.70475,90.87513],[23.70466,90.87574],[23.70539,90.87781],[23.70522,90.87833],[23.70473,90.87877],[23.7046,90.87936],[23.70503,90.87943],[23.70598,90.87896],[23.70649,90.87895],[23.70731,90.87941],[23.70756,90.8799],[23.70756,90.88031],[23.70726,90.88087],[23.70693,90.88108],[23.70621,90.88104],[23.70588,90.88147],[23.70644,90.88204],[23.70711,90.88201],[23.70873,90.87999],[23.70925,90.87974],[23.70971,90.87976],[23.71023,90.88011],[23.71174,90.88196],[23.71246,90.8831],[23.71266,90.88415],[23.71257,90.88468],[23.71164,90.88644],[23.71005,90.88763],[23.70858,90.88813],[23.7084,90.88852],[23.70827,90.89052],[23.70743,90.89195],[23.70761,90.8944],[23.70689,90.89598],[23.70708,90.89678],[23.70676,90.89826],[23.7069,90.90055],[23.70673,90.90275],[23.70685,90.90453],[23.70662,90.90583],[23.70678,90.90654],[23.70629,90.90786],[23.70676,90.90987],[23.70687,90.91008],[23.70714,90.91007],[23.70744,90.90993],[23.70822,90.9089],[23.71041,90.90754],[23.71135,90.90666],[23.71203,90.90655],[23.71244,90.90697],[23.7128,90.90923],[23.71363,90.91104],[23.71368,90.9117],[23.71311,90.91366],[23.71279,90.91381],[23.71244,90.91367],[23.71136,90.91444],[23.71111,90.91533],[23.71105,90.91657],[23.70976,90.91879],[23.70916,90.91899],[23.70806,90.9184],[23.70755,90.91868],[23.70697,90.91935],[23.70678,90.9198],[23.70695,90.92086],[23.70616,90.9223],[23.70641,90.92273],[23.7065,90.92415],[23.70599,90.92564],[23.70516,90.92595],[23.7031,90.92566],[23.70294,90.92579],[23.70285,90.92676],[23.70239,90.9277],[23.70247,90.92812],[23.70267,90.9282],[23.70353,90.92802],[23.70494,90.92723],[23.70544,90.92716],[23.70597,90.92758],[23.70615,90.9283],[23.70576,90.9293],[23.70445,90.93078],[23.70373,90.9312],[23.70222,90.93119],[23.70207,90.93146],[23.70226,90.93214],[23.70363,90.93404],[23.70396,90.93575],[23.70353,90.93818],[23.70287,90.94006],[23.70322,90.94147],[23.70322,90.94222],[23.7027,90.94424],[23.70316,90.94607],[23.703,90.94765],[23.70333,90.94981],[23.70294,90.95061],[23.70295,90.95251],[23.70215,90.95351],[23.70195,90.95477],[23.70173,90.955],[23.70118,90.95509],[23.70087,90.9557],[23.7002,90.95597],[23.69914,90.9574],[23.69791,90.95765],[23.6964,90.95885],[23.69338,90.95907],[23.69322,90.95944],[23.69319,90.96088],[23.69267,90.96159],[23.69194,90.96199],[23.69201,90.96418],[23.69178,90.96519],[23.69149,90.9654],[23.68901,90.96563],[23.68866,90.96552],[23.6885,90.96519],[23.68869,90.96312],[23.68891,90.96261],[23.68929,90.96229],[23.69023,90.96212],[23.69043,90.96072],[23.69049,90.95688],[23.69012,90.9548],[23.68947,90.95455],[23.68895,90.95405],[23.68804,90.95419],[23.68732,90.95368],[23.68704,90.95304],[23.68688,90.95103],[23.68581,90.95103],[23.68426,90.95029],[23.68382,90.94986],[23.6832,90.9499],[23.68297,90.94962],[23.68295,90.94919],[23.68054,90.94894],[23.68013,90.94835],[23.68019,90.9479],[23.67977,90.94756],[23.67946,90.9467],[23.67799,90.94693],[23.67702,90.94668],[23.67634,90.94606],[23.6757,90.94621],[23.67589,90.94776],[23.67577,90.94809],[23.67511,90.9486],[23.67511,90.95013],[23.67474,90.95064],[23.67365,90.95129],[23.67344,90.95162],[23.67345,90.95337],[23.67381,90.95546],[23.67359,90.95664],[23.67303,90.95736],[23.67198,90.95753],[23.6715,90.95803],[23.67101,90.95813],[23.67052,90.95896],[23.66972,90.95894],[23.66877,90.95812],[23.66774,90.95792],[23.66656,90.95836],[23.66462,90.95794],[23.66378,90.95795],[23.6632,90.95756],[23.66307,90.95686],[23.66242,90.95695],[23.66172,90.95646],[23.6599,90.95659],[23.65952,90.95627],[23.65944,90.95577],[23.65892,90.95552],[23.65881,90.96105],[23.65903,90.97122],[23.66068,90.97963],[23.66426,90.98735],[23.66426,90.98772],[23.6648,90.98819],[23.66482,90.9887],[23.66449,90.9896],[23.66487,90.9915],[23.66569,90.99181],[23.66725,90.99308],[23.66965,90.99276],[23.67214,90.99344],[23.67503,90.99557],[23.67934,91.00097],[23.68042,91.00424],[23.68091,91.00508],[23.68422,91.00807],[23.68552,91.00898],[23.68803,91.01032],[23.69011,91.01215],[23.69121,91.01375],[23.69234,91.01675],[23.69372,91.01777],[23.69694,91.01949],[23.69694,91.02001],[23.6978,91.02171],[23.69767,91.02303],[23.69718,91.02352],[23.69669,91.0237],[23.69607,91.02358],[23.69455,91.02269],[23.69417,91.02277],[23.694,91.02328],[23.69431,91.02474],[23.69633,91.02916],[23.69654,91.03036],[23.6965,91.03126],[23.69672,91.03181],[23.69644,91.03238],[23.69644,91.03349],[23.69693,91.0345],[23.69812,91.03602],[23.6987,91.03741],[23.69852,91.03807],[23.69814,91.03856],[23.69637,91.03856],[23.69609,91.03892],[23.696,91.03963],[23.69736,91.04112],[23.69814,91.0416],[23.70021,91.04355],[23.70359,91.0485],[23.70724,91.05178],[23.70814,91.05219],[23.70902,91.05168],[23.7099,91.05178],[23.7106,91.05255],[23.71154,91.05448],[23.71396,91.05667],[23.71587,91.05716],[23.71834,91.05701],[23.72216,91.05847],[23.7233,91.05912],[23.72377,91.0596],[23.72578,91.06058],[23.72744,91.06194],[23.7294,91.06152],[23.72999,91.06165],[23.73113,91.06276],[23.73195,91.0644],[23.73384,91.06527],[23.73463,91.06506],[23.73508,91.0644],[23.73525,91.0636],[23.73514,91.062],[23.73563,91.06115],[23.73649,91.06118],[23.73731,91.06178],[23.73826,91.06205],[23.73912,91.06206],[23.73972,91.06145],[23.74003,91.06025],[23.7397,91.05967],[23.73836,91.05859],[23.73804,91.058],[23.73797,91.0571],[23.7382,91.05652],[23.73897,91.0557],[23.74053,91.05432],[23.74141,91.05397],[23.74247,91.05413],[23.74397,91.05565],[23.74522,91.05623],[23.74843,91.0564],[23.75133,91.05769],[23.75299,91.05812],[23.75334,91.05807],[23.75345,91.05754],[23.75411,91.05668],[23.75456,91.05648],[23.75518,91.05652],[23.75682,91.05722],[23.76031,91.05918],[23.7617,91.05929],[23.76115,91.055],[23.75986,91.05466],[23.75883,91.05358],[23.75878,91.05211],[23.75919,91.05138],[23.75959,91.05106],[23.76015,91.0508],[23.76087,91.05075],[23.76231,91.05156],[23.76392,91.05305],[23.76714,91.0565],[23.76795,91.0563],[23.76828,91.05572],[23.76848,91.05463],[23.76837,91.05316],[23.76817,91.05265],[23.76661,91.05096],[23.76475,91.04968],[23.7628,91.04669],[23.76266,91.04525],[23.76281,91.04417],[23.76361,91.04327],[23.76462,91.04299],[23.7655,91.04305],[23.76718,91.04362],[23.76749,91.04433],[23.76748,91.04484],[23.76708,91.04558],[23.76674,91.04706],[23.76709,91.04806],[23.76866,91.04951],[23.76997,91.05028],[23.77071,91.05056],[23.77162,91.05048],[23.7751,91.04867],[23.77783,91.0477],[23.77832,91.04737],[23.77853,91.0469],[23.77852,91.04646],[23.77789,91.04554],[23.77514,91.04426],[23.77448,91.04335],[23.77404,91.04185],[23.77426,91.04101],[23.77463,91.04056],[23.77566,91.04028],[23.77819,91.04015],[23.78037,91.03914],[23.78111,91.03899],[23.78297,91.03933],[23.78346,91.03982],[23.78376,91.0413],[23.78409,91.04184],[23.78473,91.04226],[23.78562,91.04217],[23.7877,91.04031],[23.79122,91.03853],[23.79287,91.03823],[23.79511,91.03825],[23.79582,91.03691],[23.79435,91.03229],[23.79141,91.02493],[23.79101,91.02287],[23.79119,91.02128],[23.79025,91.01905],[23.7893,91.01606],[23.78948,91.01454],[23.78927,91.01292],[23.78867,91.0116],[23.78748,91.01005],[23.78694,91.00899],[23.78706,91.00684],[23.78559,91.00038],[23.78543,90.99151],[23.78455,90.98476],[23.78418,90.97953],[23.7806,90.96525],[23.78038,90.96355],[23.78015,90.96297],[23.77969,90.96274],[23.77685,90.96319],[23.77504,90.96317],[23.77397,90.96297],[23.77319,90.96209],[23.7728,90.9608],[23.77249,90.95804],[23.77275,90.95558],[23.77281,90.95226],[23.77355,90.95124],[23.77523,90.95072],[23.77612,90.94996],[23.7758,90.94968],[23.77397,90.94413],[23.77157,90.93906],[23.77038,90.93422],[23.76945,90.93127],[23.76792,90.92736],[23.76738,90.92531],[23.76659,90.92348],[23.76594,90.92052],[23.76485,90.91772],[23.7648,90.91695],[23.76496,90.91663],[23.76557,90.91628],[23.76648,90.91625],[23.76703,90.91601],[23.7675,90.91555],[23.7676,90.91521],[23.76662,90.91277],[23.76595,90.90876],[23.7659,90.90763],[23.76625,90.90595],[23.76556,90.90458],[23.76463,90.90377],[23.76321,90.90326],[23.76053,90.903],[23.75918,90.90204],[23.75888,90.90045],[23.75937,90.89744],[23.75927,90.8965],[23.75877,90.89607],[23.75698,90.89552],[23.75612,90.89479],[23.75539,90.89342],[23.75488,90.89149],[23.75303,90.8893],[23.75248,90.88942],[23.7503,90.88923],[23.74879,90.88856],[23.74679,90.88819],[23.746,90.88829],[23.74402,90.88913],[23.74098,90.88991],[23.74006,90.88999],[23.73684,90.88974],[23.73604,90.88998],[23.73505,90.89001],[23.73148,90.88866],[23.72932,90.88737],[23.72809,90.88727],[23.72684,90.88636],[23.72529,90.88618],[23.7248,90.88658],[23.72409,90.88678],[23.72221,90.8868],[23.72077,90.88631],[23.7178,90.88467],[23.71725,90.8841],[23.71677,90.88313],[23.71678,90.88137],[23.71655,90.88049],[23.71544,90.87825],[23.71324,90.87498],[23.71204,90.87232],[23.71144,90.86995],[23.71068,90.86936],[23.71068,90.86936]]},{"name":"মুরাদনগর উপজেলা সীমানা","coords":[[23.63,90.85368],[23.62962,90.85533],[23.62827,90.85718],[23.62745,90.85725],[23.62576,90.85673],[23.62584,90.85731],[23.62674,90.85856],[23.62682,90.85957],[23.62647,90.86075],[23.62557,90.86204],[23.62394,90.86286],[23.62112,90.86295],[23.61965,90.86322],[23.61656,90.86431],[23.61297,90.86394],[23.61265,90.86415],[23.61206,90.86544],[23.61123,90.86584],[23.61008,90.86548],[23.60857,90.86456],[23.60796,90.863],[23.60806,90.86222],[23.6087,90.86177],[23.61223,90.86125],[23.61317,90.85963],[23.61259,90.85917],[23.61127,90.85892],[23.61039,90.85882],[23.60863,90.85904],[23.60704,90.8603],[23.60614,90.86136],[23.60518,90.86153],[23.60464,90.86137],[23.60406,90.86082],[23.60306,90.85915],[23.60235,90.85848],[23.60045,90.85795],[23.60012,90.85804],[23.59997,90.85856],[23.59995,90.86097],[23.59948,90.86179],[23.59901,90.86215],[23.59637,90.86316],[23.59549,90.86306],[23.59455,90.86241],[23.59348,90.86211],[23.58995,90.86254],[23.58654,90.86218],[23.58599,90.86241],[23.5856,90.86622],[23.58463,90.86807],[23.58411,90.86813],[23.58299,90.8677],[23.58139,90.86766],[23.57983,90.86821],[23.57843,90.86916],[23.57451,90.87015],[23.57012,90.87201],[23.56814,90.87194],[23.56624,90.8716],[23.56491,90.87184],[23.56474,90.87206],[23.56473,90.87283],[23.56625,90.87464],[23.56678,90.87564],[23.56671,90.8761],[23.56625,90.87653],[23.56304,90.87597],[23.56061,90.87461],[23.55937,90.87346],[23.55873,90.87318],[23.55824,90.87238],[23.5568,90.87097],[23.55546,90.87011],[23.55301,90.86776],[23.55248,90.86612],[23.55184,90.86627],[23.55132,90.86672],[23.55128,90.86851],[23.55322,90.87012],[23.55361,90.87066],[23.55374,90.87143],[23.55336,90.87254],[23.55286,90.87319],[23.55185,90.87375],[23.55099,90.87393],[23.54754,90.87348],[23.54267,90.87444],[23.53737,90.8741],[23.53554,90.87479],[23.53344,90.87596],[23.53202,90.87628],[23.52875,90.87649],[23.5278,90.87616],[23.52586,90.87365],[23.52588,90.87262],[23.52701,90.87145],[23.52729,90.87088],[23.5268,90.87077],[23.52634,90.87112],[23.52535,90.87288],[23.52453,90.87319],[23.52388,90.87287],[23.5231,90.87158],[23.52213,90.87587],[23.5222,90.87694],[23.52127,90.87789],[23.5205,90.87811],[23.5197,90.87796],[23.51804,90.87806],[23.51482,90.87681],[23.5133,90.87661],[23.51259,90.87661],[23.51145,90.87761],[23.50981,90.88046],[23.50635,90.88482],[23.50634,90.88577],[23.50669,90.88731],[23.50646,90.89181],[23.50701,90.89393],[23.50764,90.89438],[23.51297,90.89499],[23.51521,90.89697],[23.51544,90.89756],[23.51533,90.89883],[23.51553,90.8992],[23.51645,90.89948],[23.51706,90.90044],[23.51702,90.90126],[23.51736,90.90288],[23.51692,90.90583],[23.51726,90.90733],[23.51755,90.90758],[23.52126,90.90785],[23.52239,90.907],[23.52328,90.90663],[23.52562,90.90651],[23.52713,90.90741],[23.52791,90.90957],[23.52821,90.90975],[23.53106,90.91009],[23.53534,90.90976],[23.53616,90.90991],[23.53684,90.91033],[23.53784,90.91167],[23.5386,90.91405],[23.53867,90.91488],[23.53952,90.91513],[23.54271,90.91532],[23.54752,90.91512],[23.54826,90.91611],[23.54976,90.91642],[23.55035,90.91687],[23.5508,90.91782],[23.55174,90.91867],[23.55204,90.9193],[23.5524,90.91955],[23.55376,90.91978],[23.55488,90.92067],[23.55564,90.92097],[23.55696,90.92088],[23.55852,90.92033],[23.55994,90.92074],[23.56411,90.92093],[23.56507,90.92141],[23.56822,90.92206],[23.56876,90.9228],[23.5689,90.92407],[23.56868,90.92638],[23.56909,90.9273],[23.56805,90.92982],[23.56862,90.93126],[23.56861,90.9319],[23.56754,90.93319],[23.56787,90.93569],[23.56768,90.9398],[23.56787,90.93999],[23.56821,90.93992],[23.56895,90.93869],[23.56936,90.93839],[23.57007,90.93831],[23.57216,90.93902],[23.57398,90.93864],[23.57529,90.93886],[23.57624,90.93935],[23.57731,90.94033],[23.57772,90.94129],[23.57709,90.94897],[23.57728,90.94932],[23.57827,90.94894],[23.58009,90.94935],[23.5819,90.94921],[23.58262,90.94853],[23.58285,90.94752],[23.58332,90.94696],[23.58384,90.9468],[23.58483,90.94716],[23.58557,90.94715],[23.58648,90.94668],[23.58812,90.94515],[23.5888,90.94488],[23.59,90.94534],[23.59176,90.94707],[23.5928,90.94708],[23.59399,90.94652],[23.59468,90.9465],[23.59548,90.94671],[23.59624,90.94723],[23.59673,90.94716],[23.59728,90.94644],[23.59757,90.94559],[23.59836,90.94522],[23.60006,90.946],[23.60123,90.94597],[23.6027,90.94678],[23.60432,90.94826],[23.6059,90.95065],[23.60722,90.95182],[23.60932,90.95178],[23.61064,90.95018],[23.61132,90.94998],[23.61203,90.9507],[23.61244,90.95165],[23.6146,90.95205],[23.61575,90.95261],[23.61648,90.95427],[23.61826,90.95528],[23.61878,90.95607],[23.61898,90.957],[23.61928,90.95742],[23.62255,90.96089],[23.62284,90.96215],[23.62264,90.96327],[23.62278,90.96377],[23.6251,90.96667],[23.62554,90.96681],[23.62905,90.96539],[23.63007,90.96529],[23.63138,90.9665],[23.63178,90.96577],[23.63242,90.96526],[23.63385,90.96488],[23.63474,90.96529],[23.63575,90.96635],[23.63683,90.96859],[23.63696,90.97007],[23.63667,90.97189],[23.63627,90.97304],[23.63501,90.9745],[23.6343,90.97624],[23.63334,90.97733],[23.63213,90.97827],[23.63196,90.97877],[23.6312,90.97919],[23.63098,90.97965],[23.63116,90.98034],[23.63236,90.98178],[23.63247,90.9825],[23.63178,90.98455],[23.63164,90.9868],[23.63071,90.98798],[23.62872,90.98871],[23.6284,90.98905],[23.62862,90.98978],[23.63037,90.99156],[23.6309,90.99161],[23.63182,90.99092],[23.63237,90.99083],[23.63396,90.99158],[23.63881,90.98925],[23.63961,90.98928],[23.63987,90.98966],[23.63981,90.99041],[23.6381,90.99429],[23.63752,90.99473],[23.63554,90.99515],[23.63452,90.99618],[23.63521,90.99635],[23.63714,90.99572],[23.63831,90.99558],[23.64177,90.99656],[23.64389,90.99787],[23.64604,91.00014],[23.64751,91.0009],[23.64816,91.00046],[23.64848,90.9998],[23.64832,90.99951],[23.64703,90.99902],[23.64659,90.99837],[23.64663,90.99748],[23.6478,90.99419],[23.6486,90.99307],[23.64924,90.99264],[23.65003,90.99303],[23.65026,90.99458],[23.65061,90.99471],[23.65224,90.99392],[23.65356,90.99364],[23.65571,90.99356],[23.65705,90.99404],[23.65815,90.99493],[23.65882,90.99587],[23.65877,90.99681],[23.65825,90.99759],[23.65719,90.99817],[23.65604,90.99824],[23.6536,90.99729],[23.65285,90.99752],[23.65274,90.99779],[23.65293,90.99826],[23.65344,90.99863],[23.66028,90.99949],[23.66124,90.9989],[23.66417,90.99784],[23.66514,90.99628],[23.66578,90.9942],[23.6665,90.99317],[23.66428,90.99167],[23.66388,90.98952],[23.66422,90.98844],[23.66366,90.98793],[23.6601,90.97974],[23.65841,90.97125],[23.65822,90.95485],[23.65857,90.95456],[23.65901,90.95465],[23.65989,90.95531],[23.66006,90.95595],[23.66154,90.95578],[23.66212,90.9559],[23.66252,90.95631],[23.66331,90.95626],[23.66389,90.95729],[23.6665,90.95767],[23.66779,90.95725],[23.66894,90.95746],[23.66994,90.95831],[23.67028,90.95825],[23.67065,90.95753],[23.67112,90.95743],[23.67178,90.95688],[23.67272,90.95676],[23.67302,90.95635],[23.67316,90.95527],[23.67284,90.95358],[23.6728,90.95148],[23.67312,90.95086],[23.67452,90.94986],[23.67451,90.94834],[23.67526,90.94763],[23.67505,90.94665],[23.67521,90.94576],[23.67606,90.94533],[23.67657,90.94544],[23.67754,90.94618],[23.67947,90.94602],[23.67996,90.94635],[23.68024,90.94719],[23.68068,90.94755],[23.68068,90.94818],[23.68085,90.94837],[23.68148,90.94826],[23.68237,90.94856],[23.68315,90.94852],[23.68345,90.9488],[23.6835,90.94922],[23.68408,90.94919],[23.68449,90.9497],[23.68552,90.95023],[23.68716,90.95043],[23.68758,90.95142],[23.68771,90.95319],[23.68813,90.95352],[23.68912,90.95342],[23.69061,90.95446],[23.69107,90.95739],[23.69085,90.96193],[23.69052,90.96262],[23.68934,90.96297],[23.68909,90.96492],[23.69125,90.96473],[23.69133,90.96177],[23.69158,90.96132],[23.69226,90.96103],[23.69253,90.9607],[23.6926,90.95927],[23.69298,90.95852],[23.69355,90.95825],[23.69608,90.95822],[23.69751,90.95709],[23.69891,90.95673],[23.69973,90.95549],[23.70046,90.95513],[23.70081,90.95451],[23.70133,90.95435],[23.70158,90.95313],[23.70237,90.95218],[23.70231,90.95045],[23.70271,90.9495],[23.70237,90.94758],[23.70252,90.94611],[23.70205,90.94427],[23.70258,90.94216],[23.70221,90.93999],[23.70293,90.938],[23.70287,90.93735],[23.70332,90.93569],[23.70304,90.93432],[23.70162,90.9323],[23.70143,90.9313],[23.70159,90.93085],[23.70199,90.93055],[23.70336,90.93059],[23.70388,90.93034],[23.70506,90.92914],[23.70551,90.92824],[23.7054,90.92785],[23.70519,90.9278],[23.70388,90.92852],[23.70243,90.92883],[23.70193,90.92845],[23.70173,90.92762],[23.70227,90.92641],[23.70231,90.92553],[23.70261,90.92516],[23.7034,90.92498],[23.7047,90.92528],[23.70549,90.9252],[23.70584,90.92409],[23.70578,90.92289],[23.70551,90.9222],[23.70631,90.92067],[23.70613,90.91975],[23.70639,90.91901],[23.70724,90.91806],[23.70785,90.91777],[23.70859,90.91788],[23.70928,90.91831],[23.71044,90.91632],[23.71047,90.91524],[23.71078,90.91408],[23.71155,90.91346],[23.71178,90.91278],[23.71266,90.91294],[23.71303,90.9116],[23.71217,90.90941],[23.71174,90.90715],[23.70947,90.90895],[23.70857,90.9094],[23.70773,90.91046],[23.70735,90.91066],[23.70674,90.9107],[23.7063,90.9104],[23.70565,90.90813],[23.70578,90.90712],[23.70611,90.90652],[23.70597,90.90585],[23.70619,90.90447],[23.70613,90.89746],[23.70642,90.89688],[23.70622,90.89598],[23.70696,90.89417],[23.70677,90.8918],[23.70709,90.89103],[23.70759,90.8905],[23.70777,90.88839],[23.70804,90.88774],[23.70993,90.88693],[23.71115,90.88598],[23.71201,90.88431],[23.7119,90.88359],[23.71112,90.88222],[23.70943,90.88039],[23.70902,90.88052],[23.70784,90.88219],[23.70734,90.88258],[23.70664,90.88275],[23.70596,90.8825],[23.70528,90.8818],[23.70523,90.88124],[23.70588,90.88047],[23.70675,90.88045],[23.7069,90.87998],[23.70623,90.87957],[23.70503,90.88008],[23.70408,90.8798],[23.70393,90.87905],[23.70417,90.87844],[23.70471,90.87786],[23.70403,90.876],[23.70409,90.87507],[23.70269,90.87493],[23.70224,90.87506],[23.70114,90.87601],[23.69722,90.88003],[23.69627,90.88077],[23.69454,90.88133],[23.69151,90.88434],[23.68897,90.88576],[23.68773,90.8859],[23.68712,90.88568],[23.68587,90.8846],[23.68554,90.88395],[23.68356,90.87706],[23.68191,90.87358],[23.68114,90.87254],[23.67972,90.87111],[23.67663,90.86948],[23.67543,90.86849],[23.67296,90.86528],[23.6711,90.86403],[23.66994,90.86368],[23.66882,90.86379],[23.66715,90.8649],[23.66522,90.86697],[23.66468,90.8672],[23.6647,90.86795],[23.66536,90.86837],[23.66729,90.86866],[23.66912,90.86937],[23.66965,90.87016],[23.66984,90.87184],[23.67109,90.87563],[23.67213,90.87632],[23.67642,90.8776],[23.6767,90.87791],[23.67678,90.87848],[23.67659,90.87885],[23.67608,90.87914],[23.67474,90.87943],[23.67183,90.88105],[23.66978,90.88141],[23.66867,90.88128],[23.66556,90.87927],[23.66208,90.87403],[23.66048,90.87256],[23.65751,90.87097],[23.65182,90.86945],[23.64928,90.86802],[23.64645,90.86622],[23.64522,90.86437],[23.64292,90.86309],[23.64082,90.86153],[23.63917,90.86077],[23.63838,90.85985],[23.63674,90.85876],[23.63559,90.85704],[23.63364,90.85633],[23.63,90.85368],[23.63,90.85368]]}];
+    const BN_DIGITS = ['০','১','২','৩','৪','৫','৬','৭','৮','৯'];
+    const toBn = (n) => String(n).replace(/[0-9]/g, d => BN_DIGITS[+d]);
+    const fmtInt = (n) => toBn(Number(n).toLocaleString('en-US'));
+
+    let mode = 'gazette';
+    let activeFilter = 'all';
+    let selectedUnion = '';
+    let searchQuery = '';
+    let userPos = null;
+    let userMarker = null;
+    let selectedId = null;
+    let layerIdx = 0;
+    let is3D = false;
+
+    const getUpazila = (c) => (mode === 'gazette' && c.unionNo === 14) ? 'মুরাদনগর' : c.upazila;
+
+    const haversineKm = (lat1, lon1, lat2, lon2) => {
+      const R = 6371;
+      const p1 = lat1 * Math.PI / 180, p2 = lat2 * Math.PI / 180;
+      const dp = (lat2 - lat1) * Math.PI / 180, dl = (lon2 - lon1) * Math.PI / 180;
+      const a = Math.sin(dp/2)**2 + Math.cos(p1)*Math.cos(p2)*Math.sin(dl/2)**2;
+      return 2 * R * Math.asin(Math.sqrt(a));
+    };
+
+    const showToast = (msg) => {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.remove('hidden');
+      clearTimeout(window._toastTimer);
+      window._toastTimer = setTimeout(() => t.classList.add('hidden'), 2200);
+    };
+
+    // Default: Road Map (no Street View)
+    const map = L.map('map', { zoomControl: false, attributionControl: false }).setView([23.665, 90.942], 11);
+
+    const tileLayers = [
+      { label: 'রোড ম্যাপ', short: 'স্যাট', layer: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }) },
+      { label: 'স্যাটেলাইট', short: 'টপো', layer: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }) },
+      { label: 'টপো', short: 'রোড', layer: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Topo_Map/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19 }) },
+    ];
+    tileLayers[0].layer.addTo(map);
+
+    const boundaryGroup = L.featureGroup().addTo(map);
+    BOUNDARIES.forEach(b => {
+      const isBang = (b.name || '').includes('বাঙ্গরা');
+      L.polygon(b.coords || b, {
+        color: isBang ? '#4f46e5' : '#059669',
+        weight: 2.3,
+        opacity: 0.9,
+        fillColor: isBang ? '#6366f1' : '#10b981',
+        fillOpacity: 0.08,
+        dashArray: isBang ? '6 4' : null
+      }).addTo(boundaryGroup);
+    });
+
+    // Populate Union Dropdown (Pure Bengali)
+    const unionStats = new Map();
+    CENTERS.forEach(c => {
+      if (!unionStats.has(c.unionNo)) unionStats.set(c.unionNo, { name: c.union, cnt: 0, voters: 0 });
+      const st = unionStats.get(c.unionNo);
+      st.cnt++; st.voters += (c.votersTotal || 0);
+    });
+    const unionSel = document.getElementById('union-select');
+    [...unionStats.entries()].sort((a,b) => a[0]-b[0]).forEach(([no, st]) => {
+      const opt = document.createElement('option');
+      opt.value = st.name;
+      opt.textContent = `${toBn(no)}. ${st.name} (${toBn(st.cnt)} • ${fmtInt(st.voters)})`;
+      unionSel.appendChild(opt);
+    });
+
+    const markerLayer = L.layerGroup().addTo(map);
+
+    const makeIcon = (c, isSelected) => {
+      const isFixed = c.coordStatus === 'সংশোধিত';
+      const up = getUpazila(c);
+      const bg = isFixed ? '#f59e0b' : (up === 'বাঙ্গরা' ? '#4f46e5' : '#059669');
+      const size = isSelected ? 28 : (isFixed ? 22 : 20);
+      const cls = `pin-dot ${isFixed ? 'pin-fixed' : ''} ${isSelected ? 'pin-selected' : ''}`;
+      return L.divIcon({
+        className: '',
+        html: `<div class="${cls}" style="width:${size}px;height:${size}px;background:${bg};">${toBn(c.id)}</div>`,
+        iconSize: [size, size],
+        iconAnchor: [size/2, size/2]
+      });
+    };
+
+    const matchesFilters = (c) => {
+      const up = getUpazila(c);
+      if (activeFilter === 'মুরাদনগর' && up !== 'মুরাদনগর') return false;
+      if (activeFilter === 'বাঙ্গরা' && up !== 'বাঙ্গরা') return false;
+      if (activeFilter === 'fixed' && c.coordStatus !== 'সংশোধিত') return false;
+      if (selectedUnion && c.union !== selectedUnion) return false;
+      if (searchQuery) {
+        const q = searchQuery.toLowerCase();
+        const hay = `${c.id} ${toBn(c.id)} ${c.name} ${c.gmapName || ''} ${c.union} ${up}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    };
+
+    const updateCounts = () => {
+      let mc = 0, mv = 0, bc = 0, bv = 0;
+      CENTERS.forEach(c => {
+        if (getUpazila(c) === 'বাঙ্গরা') { bc++; bv += (c.votersTotal || 0); }
+        else { mc++; mv += (c.votersTotal || 0); }
+      });
+      document.getElementById('cnt-murad').textContent = `(${toBn(mc)} • ${fmtInt(mv)})`;
+      document.getElementById('cnt-bang').textContent = `(${toBn(bc)} • ${fmtInt(bv)})`;
+    };
+
+    const renderMarkers = () => {
+      markerLayer.clearLayers();
+      CENTERS.forEach(c => {
+        if (!matchesFilters(c)) return;
+        const m = L.marker([c.lat, c.lon], { icon: makeIcon(c, c.id === selectedId) });
+        m.bindTooltip(
+          `<div class="text-[11px] leading-tight"><b>#${toBn(c.id)}</b> ${c.name}<div class="text-[10px] text-emerald-700 font-semibold mt-0.5">ভোটার: ${fmtInt(c.votersTotal)} জন</div></div>`,
+          { direction: 'top', offset: [0, -10] }
+        );
+        m.on('click', () => zoomAndOpen(c));
+        m.addTo(markerLayer);
+      });
+    };
+
+    // Google Maps style: first zoom smoothly close to the center, THEN open info card
+    const zoomAndOpen = (c) => {
+      selectedId = c.id;
+      renderMarkers();
+      // Hide card momentarily so user clearly sees the zoom onto the exact road/building
+      document.getElementById('detail-sheet').classList.add('hidden-sheet');
+      const targetZoom = 16;
+      map.flyTo([c.lat, c.lon], targetZoom, { duration: 0.72, easeLinearity: 0.25 });
+      clearTimeout(window._openCardTimer);
+      window._openCardTimer = setTimeout(() => fillAndShowDetail(c), 760);
+    };
+
+    const fillAndShowDetail = (c) => {
+      const up = getUpazila(c);
+      document.getElementById('d-id').textContent = `#${toBn(c.id)}`;
+      document.getElementById('d-name').textContent = c.name;
+      document.getElementById('d-upazila-box').textContent = up;
+      document.getElementById('d-union-box').textContent = c.union;
+      document.getElementById('d-ward-box').textContent = c.ward ? `ওয়ার্ড ${toBn(c.ward)}` : 'তালিকায় নেই';
+      document.getElementById('d-gpage').textContent = `গেজেট পৃ. ${toBn((c.gazettePage || 1) + 9668)}`;
+
+      const upEl = document.getElementById('d-upazila');
+      upEl.textContent = up;
+      upEl.className = up === 'বাঙ্গরা'
+        ? 'px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 text-[10.5px] font-semibold'
+        : 'px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10.5px] font-semibold';
+
+      const stEl = document.getElementById('d-status');
+      stEl.textContent = c.coordStatus;
+      stEl.className = c.coordStatus === 'সংশোধিত'
+        ? 'px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 text-[10.5px] font-semibold'
+        : (c.coordStatus === 'যাচাইকৃত'
+            ? 'px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 text-[10.5px] font-semibold'
+            : 'px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10.5px] font-semibold');
+
+      document.getElementById('d-total').textContent = fmtInt(c.votersTotal || 0);
+      document.getElementById('d-male').textContent = fmtInt(c.votersMale || 0);
+      document.getElementById('d-female').textContent = fmtInt(c.votersFemale || 0);
+      document.getElementById('d-hq').textContent = (c.distHQ !== undefined && c.distHQ !== null) ? `${toBn(c.distHQ)} কিমি` : '—';
+      document.getElementById('d-live').textContent = userPos ? `${toBn(haversineKm(userPos.lat, userPos.lon, c.lat, c.lon).toFixed(2))} কিমি` : 'অবস্থান দিন';
+
+      document.getElementById('d-coords').textContent = `অক্ষাংশ: ${toBn(c.lat.toFixed(6))}, দ্রাঘিমাংশ: ${toBn(c.lon.toFixed(6))}`;
+      const corrEl = document.getElementById('d-corr');
+      if (c.coordStatus === 'সংশোধিত' && c.oldLat) {
+        corrEl.textContent = `সংশোধিত (${toBn(c.correctionM)} মিটার সরানো হয়েছে)`;
+        corrEl.className = 'text-[10px] text-amber-700 mt-0.5';
+      } else if (c.coordStatus === 'যাচাইকৃত') {
+        corrEl.textContent = 'গুগল ম্যাপস অনুযায়ী যাচাইকৃত অবস্থান';
+        corrEl.className = 'text-[10px] text-sky-700 mt-0.5';
+      } else {
+        corrEl.textContent = 'গুগল ম্যাপের সংরক্ষিত অবস্থান';
+        corrEl.className = 'text-[10px] text-slate-500 mt-0.5';
+      }
+
+      document.getElementById('d-gmap').href = `https://www.google.com/maps/search/?api=1&query=${c.lat},${c.lon}`;
+      document.getElementById('d-gearth').href = `https://earth.google.com/web/@${c.lat},${c.lon},12a,450d,35y,0h,45t,0r`;
+      document.getElementById('d-copy').onclick = () => {
+        navigator.clipboard?.writeText(`${c.lat.toFixed(6)}, ${c.lon.toFixed(6)}`);
+        showToast('অবস্থান কপি হয়েছে');
+      };
+
+      document.getElementById('detail-sheet').classList.remove('hidden-sheet');
+      document.getElementById('legend-pill').classList.add('hidden');
+    };
+
+    document.getElementById('d-close').onclick = () => {
+      selectedId = null;
+      document.getElementById('detail-sheet').classList.add('hidden-sheet');
+      document.getElementById('legend-pill').classList.remove('hidden');
+      renderMarkers();
+    };
+
+    // Filter Chips
+    document.querySelectorAll('.filter-chip').forEach(btn => {
+      btn.onclick = () => {
+        activeFilter = btn.dataset.filter;
+        document.querySelectorAll('.filter-chip').forEach(b => b.classList.remove('bg-slate-900', 'text-white', 'border-slate-900'));
+        btn.classList.add('bg-slate-900', 'text-white', 'border-slate-900');
+        renderMarkers();
+        const pts = CENTERS.filter(matchesFilters).map(c => [c.lat, c.lon]);
+        if (pts.length) map.fitBounds(pts, { padding: [90, 45] });
+      };
+    });
+
+    unionSel.onchange = () => {
+      selectedUnion = unionSel.value;
+      renderMarkers();
+      const pts = CENTERS.filter(matchesFilters).map(c => [c.lat, c.lon]);
+      if (pts.length) map.fitBounds(pts, { padding: [100, 45], maxZoom: 15 });
+    };
+
+    const setMode = (m) => {
+      mode = m;
+      const g = document.getElementById('mode-gazette');
+      const d = document.getElementById('mode-draft');
+      if (m === 'gazette') {
+        g.className = 'px-2 sm:px-2.5 py-1 rounded-lg bg-slate-900 text-white transition';
+        d.className = 'px-2 sm:px-2.5 py-1 rounded-lg text-slate-600 transition';
+        showToast('গেজেট: মুরাদনগর ৮৯ • বাঙ্গরা ৭০ কেন্দ্র');
+      } else {
+        d.className = 'px-2 sm:px-2.5 py-1 rounded-lg bg-slate-900 text-white transition';
+        g.className = 'px-2 sm:px-2.5 py-1 rounded-lg text-slate-600 transition';
+        showToast('খসড়া: মুরাদনগর ৮৫ • বাঙ্গরা ৭৪ কেন্দ্র');
+      }
+      updateCounts(); renderMarkers();
+    };
+    document.getElementById('mode-gazette').onclick = () => setMode('gazette');
+    document.getElementById('mode-draft').onclick = () => setMode('draft');
+
+    // Search
+    const searchInput = document.getElementById('search-input');
+    const clearBtn = document.getElementById('clear-search');
+    const resBox = document.getElementById('search-results');
+
+    const updateSearch = () => {
+      searchQuery = searchInput.value.trim();
+      clearBtn.classList.toggle('hidden', !searchQuery);
+      renderMarkers();
+      if (!searchQuery) { resBox.classList.add('hidden'); return; }
+      const matches = CENTERS.filter(matchesFilters).slice(0, 12);
+      if (!matches.length) {
+        resBox.innerHTML = `<div class="p-3 text-[12px] text-slate-500 text-center">কোনো কেন্দ্র পাওয়া যায়নি</div>`;
+      } else {
+        resBox.innerHTML = matches.map(c => `
+          <button data-cid="${c.id}" class="w-full text-left px-3 py-2 hover:bg-slate-50 flex items-center justify-between gap-2">
+            <div class="min-w-0">
+              <div class="text-[12.5px] font-semibold text-slate-900 truncate">#${toBn(c.id)} ${c.name}</div>
+              <div class="text-[10.5px] text-slate-500">${c.union} • ${getUpazila(c)}${c.coordStatus === 'সংশোধিত' ? ' • সংশোধিত' : ''}</div>
+            </div>
+            <span class="text-[11px] font-bold text-emerald-700 shrink-0">${fmtInt(c.votersTotal)} জন</span>
+          </button>
+        `).join('');
+        resBox.querySelectorAll('button[data-cid]').forEach(b => {
+          b.onclick = () => {
+            const c = CENTERS.find(x => x.id === +b.dataset.cid);
+            resBox.classList.add('hidden');
+            if (c) zoomAndOpen(c);
+          };
+        });
+      }
+      resBox.classList.remove('hidden');
+    };
+    searchInput.addEventListener('input', updateSearch);
+    clearBtn.onclick = () => { searchInput.value = ''; updateSearch(); };
+    map.on('click', () => resBox.classList.add('hidden'));
+
+    // Controls
+    document.getElementById('btn-layer').onclick = () => {
+      map.removeLayer(tileLayers[layerIdx].layer);
+      layerIdx = (layerIdx + 1) % tileLayers.length;
+      tileLayers[layerIdx].layer.addTo(map);
+      document.getElementById('btn-layer').textContent = tileLayers[layerIdx].short;
+      showToast(`${tileLayers[layerIdx].label} চালু হয়েছে`);
+    };
+    document.getElementById('btn-3d').onclick = () => {
+      is3D = !is3D;
+      document.getElementById('map-wrap').classList.toggle('tilt-3d', is3D);
+      document.getElementById('btn-3d').classList.toggle('bg-slate-900', is3D);
+      document.getElementById('btn-3d').classList.toggle('text-white', is3D);
+      showToast(is3D ? 'থ্রিডি ভিউ চালু হয়েছে' : 'সাধারণ রোড ম্যাপ চালু');
+    };
+    document.getElementById('btn-fit').onclick = () => {
+      if (boundaryGroup.getBounds().isValid()) map.fitBounds(boundaryGroup.getBounds(), { padding: [55, 25] });
+    };
+    document.getElementById('btn-gps').onclick = () => {
+      if (!navigator.geolocation) { showToast('অবস্থান পাওয়া যায়নি'); return; }
+      showToast('আপনার অবস্থান খোঁজা হচ্ছে...');
+      navigator.geolocation.getCurrentPosition(pos => {
+        userPos = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+        if (userMarker) map.removeLayer(userMarker);
+        userMarker = L.circleMarker([userPos.lat, userPos.lon], {
+          radius: 8, color: '#fff', weight: 2.5, fillColor: '#0284c7', fillOpacity: 1
+        }).addTo(map).bindTooltip('আপনার অবস্থান', { permanent: false });
+        map.flyTo([userPos.lat, userPos.lon], 14);
+        showToast('লাইভ অবস্থান যুক্ত হয়েছে');
+        if (selectedId) {
+          const cur = CENTERS.find(x => x.id === selectedId);
+          if (cur) document.getElementById('d-live').textContent = `${toBn(haversineKm(userPos.lat, userPos.lon, cur.lat, cur.lon).toFixed(2))} কিমি`;
+        }
+      }, () => showToast('অবস্থান অনুমতি পাওয়া যায়নি'));
+    };
+
+    // Engineering Map PDF Export (100% Bengali with Legend + Summary + Table)
+    document.getElementById('btn-pdf').onclick = () => {
+      const list = CENTERS.filter(matchesFilters);
+      const totM = list.reduce((s, c) => s + (c.votersMale || 0), 0);
+      const totF = list.reduce((s, c) => s + (c.votersFemale || 0), 0);
+      const totAll = list.reduce((s, c) => s + (c.votersTotal || 0), 0);
+
+      const mount = document.getElementById('print-body-mount');
+      mount.innerHTML = `
+        <div class="border border-slate-800 rounded-lg p-2 mb-3 bg-slate-50">
+          <div class="font-bold text-[11px] mb-1">লিজেন্ড (নির্দেশিকা) ও সারসংক্ষেপ</div>
+          <div class="flex flex-wrap gap-4 text-[10px] mb-2">
+            <span><b style="color:#059669">●</b> মুরাদনগর কেন্দ্র</span>
+            <span><b style="color:#4f46e5">●</b> বাঙ্গরা কেন্দ্র</span>
+            <span><b style="color:#f59e0b">●</b> যাচাইকৃত ও সংশোধিত কেন্দ্র (১৩টি)</span>
+            <span><b style="color:#059669">━━</b> মুরাদনগর সীমানা</span>
+            <span><b style="color:#4f46e5">┄┄</b> বাঙ্গরা সীমানা</span>
+          </div>
+          <div class="text-[10.5px]">
+            প্রদর্শিত কেন্দ্র: <b>${toBn(list.length)}টি</b> • মোট ভোটার: <b>${fmtInt(totAll)}</b> • পুরুষ: <b>${fmtInt(totM)}</b> • মহিলা: <b>${fmtInt(totF)}</b> • পোস্টাল ব্যালট (আসনভিত্তিক): <b>৯,৪৯৮</b>
+          </div>
+        </div>
+        <table class="eng-table">
+          <thead>
+            <tr>
+              <th>নং</th><th>ভোটকেন্দ্রের নাম</th><th>ইউনিয়ন</th><th>উপজেলা</th>
+              <th>অক্ষাংশ</th><th>দ্রাঘিমাংশ</th><th>পুরুষ</th><th>মহিলা</th><th>মোট ভোটার</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${list.map(c => `<tr>
+              <td>${toBn(c.id)}</td>
+              <td>${c.name}</td>
+              <td>${c.union}</td>
+              <td>${getUpazila(c)}</td>
+              <td>${toBn(c.lat.toFixed(5))}</td>
+              <td>${toBn(c.lon.toFixed(5))}</td>
+              <td>${fmtInt(c.votersMale)}</td>
+              <td>${fmtInt(c.votersFemale)}</td>
+              <td><b>${fmtInt(c.votersTotal)}</b></td>
+            </tr>`).join('')}
+          </tbody>
+        </table>
+        <div class="mt-3 pt-2 border-t border-slate-800 flex justify-between text-[10px] font-semibold">
+          <span>ডেভেলপড বাই: সার্ভেয়ার, এলজিইডি মুরাদনগর</span>
+          <span>ডিরেক্টেড বাই: উপজেলা প্রকৌশলী, এলজিইডি মুরাদনগর</span>
+          <span>সর্বস্বত্ব সংরক্ষিত © ২০২৬</span>
+        </div>
+      `;
+      if (is3D) {
+        is3D = false;
+        document.getElementById('map-wrap').classList.remove('tilt-3d');
+      }
+      setTimeout(() => { map.invalidateSize(); window.print(); }, 200);
+    };
+
+    // CSV Export & Upload
+    const csvModal = document.getElementById('csv-modal');
+    document.getElementById('btn-csv').onclick = () => csvModal.classList.remove('hidden');
+    document.getElementById('csv-close').onclick = () => csvModal.classList.add('hidden');
+    document.getElementById('csv-export').onclick = () => {
+      const header = 'নং,কেন্দ্রের নাম,ইউনিয়ন,উপজেলা,ওয়ার্ড,অক্ষাংশ,দ্রাঘিমাংশ,পুরুষ ভোটার,মহিলা ভোটার,মোট ভোটার,অবস্থানের মান';
+      const rows = CENTERS.map(c => [
+        c.id, `"${(c.name||'').replace(/"/g,'""')}"`, `"${c.union}"`, `"${getUpazila(c)}"`,
+        `"${c.ward||''}"`, c.lat, c.lon, c.votersMale, c.votersFemale, c.votersTotal, `"${c.coordStatus}"`
+      ].join(','));
+      const blob = new Blob(['\uFEFF' + [header, ...rows].join('\n')], { type: 'text/csv;charset=utf-8;' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = 'কুমিল্লা-৩_ভোটকেন্দ্র_তালিকা_২০২৬.csv';
+      a.click();
+      showToast('সিএসভি ফাইল নামানো হয়েছে');
+    };
+    document.getElementById('csv-file').onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        const lines = reader.result.split(/\r?\n/).filter(l => l.trim());
+        let updated = 0;
+        for (let i = 1; i < lines.length; i++) {
+          const cols = lines[i].split(',').map(s => s.replace(/^"|"$/g, '').trim());
+          const cid = parseInt(cols[0], 10);
+          const c = CENTERS.find(x => x.id === cid);
+          if (!c) continue;
+          if (cols[4]) { c.ward = cols[4]; updated++; }
+        }
+        const st = document.getElementById('csv-status');
+        st.textContent = `${toBn(updated)}টি কেন্দ্রের ওয়ার্ড যুক্ত হয়েছে`;
+        st.classList.remove('hidden');
+        if (selectedId) fillAndShowDetail(CENTERS.find(x => x.id === selectedId));
+      };
+      reader.readAsText(file, 'utf-8');
+    };
+
+    updateCounts();
+    renderMarkers();
+    if (boundaryGroup.getBounds().isValid()) {
+      map.fitBounds(boundaryGroup.getBounds(), { padding: [58, 25] });
+    }
+  </script>
+  <script>
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
+      });
+    }
+  </script>
+</body>
+</html>
